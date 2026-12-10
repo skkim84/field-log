@@ -68,13 +68,19 @@ h1{
 .shutter span{position:absolute; bottom:14px; font-size:11px; letter-spacing:.16em; color:var(--accent); font-weight:600;}
 .hint{font-size:12px; color:var(--muted); text-align:center;}
 .hint label{text-decoration:underline; text-underline-offset:2px; cursor:pointer;}
+.shootrow{display:flex; align-items:center; justify-content:center; gap:18px;}
+.shutter.vid{width:86px; height:86px; box-shadow:0 2px 0 rgba(0,0,0,.06), inset 0 0 0 6px var(--paper);}
+.shutter.vid svg{width:30px; height:30px;}
+.shutter.vid span{bottom:11px; font-size:10px;}
 
 .list{margin-top:8px; border-top:1px solid var(--line);}
 .row{display:flex; gap:12px; align-items:flex-start; padding:14px 0; border-bottom:1px solid var(--line); cursor:pointer;}
 .row:active{background:var(--accent-soft);}
 .idx{font-family:"JetBrains Mono",monospace; font-size:11px; color:var(--muted); padding-top:3px; letter-spacing:.05em; flex:0 0 32px;}
-.thumb{width:72px; height:72px; flex:0 0 72px; border-radius:6px; overflow:hidden; background:var(--card); border:1px solid var(--line);}
+.thumb{width:72px; height:72px; flex:0 0 72px; border-radius:6px; overflow:hidden; background:var(--card); border:1px solid var(--line); position:relative;}
 .thumb img{width:100%; height:100%; object-fit:cover; display:block;}
+.thumb .play{position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size:19px; color:#fff; background:rgba(0,0,0,.22); text-shadow:0 1px 4px rgba(0,0,0,.7);}
+.thumb .dbadge{position:absolute; right:3px; bottom:3px; background:rgba(0,0,0,.72); color:#fff; font-size:10px; line-height:1.5; padding:0 4px; border-radius:4px; font-family:"JetBrains Mono",monospace;}
 .body{min-width:0; flex:1;}
 .tagline{display:flex; gap:6px; flex-wrap:wrap; margin-bottom:5px;}
 .cat,.fld{
@@ -103,7 +109,10 @@ h1{
 .grab{width:38px; height:4px; border-radius:2px; background:var(--line); margin:0 auto 12px;}
 .prevwrap{position:relative; border-radius:10px; overflow:hidden; background:#0B0A08; display:flex; align-items:center; justify-content:center; height:31vh; min-height:140px; cursor:zoom-in;}
 .prevwrap img{max-width:100%; max-height:100%; width:auto; height:auto; display:block;}
-.prevtip{position:absolute; right:9px; bottom:9px; background:rgba(0,0,0,.62); color:#fff; font-size:12.5px; padding:7px 12px; border-radius:20px; pointer-events:none;}
+.prevwrap video{max-width:100%; max-height:100%; width:auto; height:auto; display:block;}
+.prevwrap.vidmode{cursor:default;}
+.prevwrap.vidmode .prevtip{display:none;}
+.vidmeta{display:none; font-family:"JetBrains Mono",monospace; font-size:12px; color:var(--muted); letter-spacing:.03em; margin-top:8px;}
 
 .zoom{position:fixed; inset:0; z-index:90; background:#0B0A08; display:none; flex-direction:column;}
 .zoom.on{display:flex;}
@@ -183,8 +192,10 @@ body.selmode .row .thumb{display:none;}
 .vtrack{flex:1; min-height:0; display:flex; overflow-x:auto; overflow-y:hidden; scroll-snap-type:x mandatory; -webkit-overflow-scrolling:touch;}
 .vtrack::-webkit-scrollbar{display:none;}
 .vpage{flex:0 0 100%; width:100%; min-width:0; scroll-snap-align:center; display:flex; flex-direction:column; padding:0 14px;}
-.vimg{flex:1; min-height:0; display:flex; align-items:center; justify-content:center; padding:4px 0 8px;}
+.vimg{flex:1; min-height:0; display:flex; align-items:center; justify-content:center; padding:4px 0 8px; position:relative;}
 .vimg img{max-width:100%; max-height:100%; object-fit:contain; border-radius:6px;}
+.vimg video{max-width:100%; max-height:100%; object-fit:contain; border-radius:6px; background:#000;}
+.vbadge{position:absolute; left:0; top:6px; background:rgba(0,0,0,.62); color:#fff; font-size:12px; padding:4px 10px; border-radius:14px; z-index:1;}
 .vmeta{flex:0 0 auto; background:rgba(255,255,255,.07); border-radius:12px; padding:13px 15px; margin-bottom:calc(env(safe-area-inset-bottom, 0px) + 14px); color:#fff;}
 .vmeta .tagline{margin-bottom:7px;}
 .vmeta .cat{color:#FF8A5E;}
@@ -249,13 +260,21 @@ body.selmode .row .thumb{display:none;}
 
 <div class="wrap">
   <div class="shoot">
-    <label class="shutter" for="cam">
-      <svg viewBox="0 0 24 24"><path d="M3 8.5h3l1.5-2.5h9L18 8.5h3v10H3z" stroke-linejoin="round"/><circle cx="12" cy="13" r="3.6"/></svg>
-      <span>사진</span>
-      <input type="file" id="cam" accept="image/*" capture="environment" hidden>
-    </label>
-    <div class="hint" id="hint">찍고 표시하고 메모까지 &nbsp;·&nbsp; <label for="gal">갤러리</label></div>
+    <div class="shootrow">
+      <label class="shutter" for="cam">
+        <svg viewBox="0 0 24 24"><path d="M3 8.5h3l1.5-2.5h9L18 8.5h3v10H3z" stroke-linejoin="round"/><circle cx="12" cy="13" r="3.6"/></svg>
+        <span>사진</span>
+        <input type="file" id="cam" accept="image/*" capture="environment" hidden>
+      </label>
+      <label class="shutter vid" for="vid">
+        <svg viewBox="0 0 24 24"><rect x="2.5" y="6.5" width="12" height="11" rx="2" stroke-linejoin="round"/><path d="M14.5 11l7-3.5v9l-7-3.5" stroke-linejoin="round"/></svg>
+        <span>영상</span>
+        <input type="file" id="vid" accept="video/*" capture="environment" hidden>
+      </label>
+    </div>
+    <div class="hint" id="hint">찍고 표시하고 메모까지 &nbsp;·&nbsp; <label for="gal">갤러리</label> &nbsp;·&nbsp; <label for="vgal">영상 고르기</label></div>
     <input type="file" id="gal" accept="image/*" hidden>
+    <input type="file" id="vgal" accept="video/*" hidden>
   </div>
 
   <div class="list" id="list"></div>
@@ -292,8 +311,10 @@ body.selmode .row .thumb{display:none;}
     <div class="grab"></div>
     <div class="prevwrap" id="prevwrap">
       <img id="prev" alt="">
+      <video id="prevvid" controls playsinline preload="metadata" style="display:none;"></video>
       <div class="prevtip">눌러서 크게 보기 · 표시</div>
     </div>
+    <div class="vidmeta" id="vidmeta"></div>
     <div class="label">분류</div>
     <div class="chips" id="chips"></div>
     <div class="label">메모</div>
@@ -415,6 +436,7 @@ body.selmode .row .thumb{display:none;}
   var chipsEl=$("chips"), warnEl=$("warn"), delBtn=$("del"), dlBtn=$("dl");
   var fsheet=$("fsheet"), fnameEl=$("fname"), flistEl=$("flist");
   var zoomEl=$("zoom"), prevEl=$("prev"), prevWrap=$("prevwrap");
+  var prevVid=$("prevvid"), vidMetaEl=$("vidmeta");
   var toastEl=$("toast");
   var capEl=$("cap"), capFillEl=$("capfill"), capMaxEl=$("capmax");
   var selinfoEl=$("selinfo"), psheet=$("psheet"), pchipsEl=$("pchips"), ptitleEl=$("ptitle");
@@ -424,7 +446,7 @@ body.selmode .row .thumb{display:none;}
   var ADL_KEY="fl/autodl";
   var autoDl = (localStorage.getItem(ADL_KEY)==="1");
   var selMode=false, selIds={}, pickMode="move";
-  var vlist=[], vidx=0;
+  var vlist=[], vidx=0, vURLs=[];
 
   var draft=null, baseImg=null, strokes=[], drawing=null, penOn=true, curFolder="";
 
@@ -541,6 +563,71 @@ body.selmode .row .thumb{display:none;}
     while(n>=1024 && i<u.length-1){ n/=1024; i++; }
     return (i===0 ? Math.round(n) : (n<10 ? n.toFixed(1) : Math.round(n))) + u[i];
   }
+  /* ---------- video helpers ---------- */
+  function fmtDur(d){
+    var s=Math.round(Number(d)||0);
+    if(s<0) s=0;
+    var h=Math.floor(s/3600), m=Math.floor((s%3600)/60), sec=s%60;
+    return (h ? (h+":"+pad(m)) : (""+m))+":"+pad(sec);
+  }
+  function vidExt(mime){
+    var t=String(mime||"").toLowerCase();
+    if(t.indexOf("mp4")>=0 || t.indexOf("m4v")>=0) return "mp4";
+    if(t.indexOf("webm")>=0) return "webm";
+    if(t.indexOf("quicktime")>=0) return "mov";
+    if(t.indexOf("ogg")>=0) return "ogv";
+    if(t.indexOf("3gpp")>=0) return "3gp";
+    return "mp4";
+  }
+  function blobBytes(b){
+    if(!b) return Promise.resolve(null);
+    if(typeof b.arrayBuffer==="function"){
+      return b.arrayBuffer().then(function(ab){ return new Uint8Array(ab); }, function(){ return null; });
+    }
+    return new Promise(function(res){
+      try{
+        var r=new FileReader();
+        r.onload=function(){ try{ res(dataUrlBytes(r.result)); }catch(e){ res(null); } };
+        r.onerror=function(){ res(null); };
+        r.readAsDataURL(b);
+      }catch(e){ res(null); }
+    });
+  }
+  function readVideoInfo(file){
+    return new Promise(function(resolve){
+      var url=URL.createObjectURL(file);
+      var v=document.createElement("video");
+      var done=false;
+      v.muted=true; v.preload="auto";
+      v.setAttribute("playsinline",""); v.setAttribute("webkit-playsinline","");
+      function finish(dur){
+        if(done) return; done=true;
+        var w=v.videoWidth||1280, h=v.videoHeight||720, thumb="";
+        try{
+          if(v.readyState>=2 && w && h){
+            var sc=Math.min(1, 1280/Math.max(w,h));
+            var cw=Math.max(1,Math.round(w*sc)), ch=Math.max(1,Math.round(h*sc));
+            var c=document.createElement("canvas"); c.width=cw; c.height=ch;
+            var x=c.getContext("2d"); x.fillStyle="#000"; x.fillRect(0,0,cw,ch);
+            x.drawImage(v,0,0,cw,ch);
+            thumb=makeThumb(c);
+          }
+        }catch(e){ thumb=""; }
+        try{ URL.revokeObjectURL(url); }catch(e){}
+        try{ v.removeAttribute("src"); v.load(); }catch(e){}
+        resolve({ dur:(isFinite(dur)&&dur>0)?dur:0, thumb:thumb, w:w, h:h });
+      }
+      v.addEventListener("loadeddata", function(){
+        try{ if((v.duration||0)>0.4) v.currentTime=0.1; }catch(e){}
+        setTimeout(function(){ finish(v.duration); }, 300);
+      });
+      v.addEventListener("error", function(){ finish(0); });
+      setTimeout(function(){ finish(v.duration); }, 12000);
+      v.src=url;
+      try{ v.load(); }catch(e){}
+    });
+  }
+
   var quotaInfo=null, lastQuotaAt=0;
   function refreshQuota(){
     if(!(navigator.storage && navigator.storage.estimate)) return;
@@ -591,6 +678,12 @@ body.selmode .row .thumb{display:none;}
       var im=document.createElement("img"); im.alt=""; im.loading="lazy";
       loadThumbInto(im, e);
       th.appendChild(im);
+      if(e.type==="video"){
+        var play=document.createElement("div"); play.className="play"; play.textContent="▶";
+        th.appendChild(play);
+        var dg=document.createElement("div"); dg.className="dbadge"; dg.textContent=fmtDur(e.dur);
+        th.appendChild(dg);
+      }
       var body=document.createElement("div"); body.className="body";
       var tl=document.createElement("div"); tl.className="tagline";
       if(e.cat){ var c=document.createElement("span"); c.className="cat"; c.textContent=e.cat; tl.appendChild(c); }
@@ -598,7 +691,9 @@ body.selmode .row .thumb{display:none;}
       if(tl.children.length) body.appendChild(tl);
       var m=document.createElement("p"); m.className="memo"+(e.memo?"":" empty");
       m.textContent=e.memo||"메모 없음"; body.appendChild(m);
-      var t=document.createElement("div"); t.className="time"; t.textContent=fmt(e.t); body.appendChild(t);
+      var t=document.createElement("div"); t.className="time";
+      t.textContent=fmt(e.t)+(e.type==="video" ? "  ·  동영상 "+fmtDur(e.dur)+(e.size?" · "+fmtSize(e.size):"") : "");
+      body.appendChild(t);
       row.appendChild(ck); row.appendChild(idx); row.appendChild(th); row.appendChild(body);
       listEl.appendChild(row);
     });
@@ -894,21 +989,58 @@ body.selmode .row .thumb{display:none;}
       chipsEl.appendChild(b);
     });
   }
+  function videoMetaText(e){
+    return "동영상 "+fmtDur(e.dur)+(e.size?" · "+fmtSize(e.size):"")+" · 클릭하면 재생";
+  }
+  function showVideoPrev(entry){
+    prevWrap.classList.add("vidmode");
+    prevEl.style.display="none";
+    prevVid.style.display="block";
+    if(entry.thumb){ prevVid.poster=entry.thumb; } else { try{ prevVid.removeAttribute("poster"); }catch(e){} }
+    vidMetaEl.style.display="block";
+    vidMetaEl.textContent=videoMetaText(entry);
+    if(entry.vidUrl){ prevVid.src=entry.vidUrl; try{ prevVid.load(); }catch(e){} return; }
+    photoGet("vid:"+entry.id).then(function(b){
+      if(!draft || draft.id!==entry.id) return;
+      if(b && typeof b==="object"){
+        try{
+          var u=URL.createObjectURL(b);
+          entry.vidUrl=u;
+          prevVid.src=u;
+          prevVid.load();
+        }catch(e){ vidMetaEl.textContent=videoMetaText(entry)+" · 재생할 수 없음"; }
+      } else {
+        vidMetaEl.textContent=videoMetaText(entry)+" · 저장된 영상 파일을 찾지 못했습니다";
+      }
+    });
+  }
   function openEditor(entry, autoZoom){
     draft=entry;
+    var isVid=(entry.type==="video");
     memoEl.value=entry.memo||"";
     warnEl.classList.remove("on");
     delBtn.style.display=entry.isNew?"none":"inline-block";
     delBtn.textContent="이 기록 삭제"; delBtn.dataset.armed="";
     dlBtn.style.display=entry.isNew?"none":"inline-block";
+    dlBtn.textContent=isVid?"영상 저장":"사진 저장";
     resetZoom();
-    var first=entry.img||entry.thumb;
-    prevEl.src=first;
     buildChips(entry.cat||"");
     var hasSt = !!(entry.strokes && entry.strokes.length);
-    loadCanvas(first, autoZoom ? openZoom : null, (hasSt && entry.rawImg) ? entry.strokes : null);
+    if(isVid){
+      baseImg=null; strokes=[];
+      showVideoPrev(entry);
+    } else {
+      prevWrap.classList.remove("vidmode");
+      prevEl.style.display="";
+      prevVid.style.display="none";
+      try{ prevVid.pause(); }catch(e){}
+      if(vidMetaEl){ vidMetaEl.style.display="none"; vidMetaEl.textContent=""; }
+      var first=entry.img||entry.thumb;
+      prevEl.src=first;
+      loadCanvas(first, autoZoom ? openZoom : null, (hasSt && entry.rawImg) ? entry.strokes : null);
+    }
     sheet.classList.add("on");
-    if(!entry.img && !entry.isNew){
+    if(!isVid && !entry.img && !entry.isNew){
       Promise.all([photoGet(entry.id), photoGet("raw:"+entry.id)]).then(function(pair){
         if(!draft || draft.id!==entry.id) return;
         var data=pair[0], r=pair[1];
@@ -926,11 +1058,18 @@ body.selmode .row .thumb{display:none;}
   function closeEditor(){
     zoomEl.classList.remove("on");
     sheet.classList.remove("on");
+    try{ prevVid.pause(); }catch(e){}
+    try{ prevVid.removeAttribute("src"); prevVid.load(); }catch(e){}
+    prevVid.style.display="none";
+    prevWrap.classList.remove("vidmode");
+    prevEl.style.display="";
+    if(vidMetaEl){ vidMetaEl.style.display="none"; vidMetaEl.textContent=""; }
+    if(draft && draft.vidUrl){ try{ URL.revokeObjectURL(draft.vidUrl); }catch(e){} }
     draft=null; baseImg=null; strokes=[];
-    $("cam").value=""; $("gal").value="";
+    $("cam").value=""; $("gal").value=""; $("vid").value=""; $("vgal").value="";
   }
 
-  function openZoom(){ if(draft && baseImg){ resetZoom(); zoomEl.classList.add("on"); } }
+  function openZoom(){ if(draft && draft.type==="video") return; if(draft && baseImg){ resetZoom(); zoomEl.classList.add("on"); } }
   function closeZoom(){
     zoomEl.classList.remove("on");
     try{ prevEl.src=downscale(cv, 720, 0.72); }catch(e){}
@@ -950,7 +1089,7 @@ body.selmode .row .thumb{display:none;}
       photoPut(draft.id, fullNow).then(function(){ render(); }, function(){});
     }
   }
-  prevWrap.addEventListener("click", openZoom);
+  prevWrap.addEventListener("click", function(){ if(draft && draft.type==="video") return; openZoom(); });
   $("zclose").addEventListener("click", closeZoom);
   $("zdone").addEventListener("click", closeZoom);
 
@@ -979,18 +1118,72 @@ body.selmode .row .thumb{display:none;}
   $("cam").addEventListener("change", onPick);
   $("gal").addEventListener("change", onPick);
 
+  function onVidPick(ev){
+    var f=ev.target.files&&ev.target.files[0];
+    try{ ev.target.value=""; }catch(e){}
+    if(!f) return;
+    var fld=(curFolder && curFolder!=="__NONE__") ? curFolder : "";
+    toast("영상 불러오는 중…");
+    readVideoInfo(f).then(function(info){
+      toastEl.classList.remove("on");
+      var id=String(Date.now())+Math.floor(Math.random()*1000);
+      var t=Date.now();
+      var rec={ id:id, seq:nextSeq(), t:t, folder:fld, cat:"", memo:"", type:"video",
+        dur:Math.round(info.dur*10)/10, size:f.size };
+      if(info.thumb) rec.thumb=info.thumb;
+      try{ writeJSON(PREFIX+id, rec); }
+      catch(err){ toast("저장 공간이 부족해 기록을 만들지 못했어요"); return; }
+      photoPut("vid:"+id, f).then(function(){ lastQuotaAt=0; render(); },
+        function(){ toast("영상을 폰 저장소에 넣지 못했어요"); });
+      if(info.thumb) photoPut("th:"+id, info.thumb).catch(function(){});
+      render();
+      toast("자동 저장됨 · 메모를 적고 저장을 눌러 주세요");
+      openEditor({ id:id, seq:rec.seq, t:t, folder:fld, cat:"", memo:"", type:"video",
+        dur:rec.dur, size:rec.size, thumb:info.thumb, isNew:false, justTaken:true }, false);
+    }).catch(function(){ toastEl.classList.remove("on"); toast("영상을 불러오지 못했어요"); });
+  }
+  $("vid").addEventListener("change", onVidPick);
+  $("vgal").addEventListener("change", onVidPick);
+
   var retakeEl=$("retake");
   if(retakeEl){
     retakeEl.addEventListener("click", function(){
+      var isVid=!!(draft && draft.type==="video");
+      if(isVid){ try{ prevVid.pause(); }catch(e){} }
       sheet.classList.remove("on");
-      setTimeout(function(){ $("cam").click(); }, 260);
+      setTimeout(function(){ $(isVid?"vid":"cam").click(); }, 260);
     });
+  }
+
+  function saveVideoEntry(e){
+    var rec=readJSON(PREFIX+e.id, null) || { id:e.id, seq:e.seq, t:e.t };
+    rec.id=e.id; rec.seq=e.seq||rec.seq; rec.t=e.t||rec.t;
+    rec.type="video";
+    rec.folder=e.folder||"";
+    rec.cat=e.cat||"";
+    rec.memo=e.memo||"";
+    rec.dur=(typeof e.dur==="number")?e.dur:rec.dur;
+    rec.size=(typeof e.size==="number")?e.size:rec.size;
+    if(e.thumb) rec.thumb=e.thumb;
+    try{ writeJSON(PREFIX+e.id, rec); }
+    catch(err){
+      warnEl.textContent="저장 공간이 가득 찼어요. 내보내기로 받아 둔 뒤 일부를 정리해 주세요.";
+      warnEl.classList.add("on"); return;
+    }
+    if(e.cat){
+      var c=cats();
+      if(c.indexOf(e.cat)===-1){ c.unshift(e.cat); writeJSON(CATS_KEY, c.slice(0,12)); }
+    }
+    var wasNew=!!(e.justTaken||e.isNew);
+    closeEditor(); lastQuotaAt=0; render();
+    toast(wasNew?"저장했습니다":"수정했습니다");
   }
 
   $("save").addEventListener("click", function(){
     if(!draft) return;
     var e=draft;
     e.memo=memoEl.value.trim();
+    if(e.type==="video"){ saveVideoEntry(e); return; }
     var isNew=!!e.isNew;
     var full = (strokes.length || e.rotated || !e.rawImg) ? cv.toDataURL("image/jpeg", 0.94) : e.rawImg;
     var outThumb = makeThumb(cv);
@@ -1038,12 +1231,22 @@ body.selmode .row .thumb{display:none;}
     if(!draft||draft.isNew) return;
     if(delBtn.dataset.armed!=="1"){ delBtn.dataset.armed="1"; delBtn.textContent="한 번 더 누르면 삭제됩니다"; return; }
     localStorage.removeItem(PREFIX+draft.id);
-    photoDel(draft.id); photoDel("raw:"+draft.id); photoDel("th:"+draft.id);
-    closeEditor(); render(); toast("삭제했습니다");
+    photoDel(draft.id); photoDel("raw:"+draft.id); photoDel("th:"+draft.id); photoDel("vid:"+draft.id);
+    closeEditor(); lastQuotaAt=0; render(); toast("삭제했습니다");
   });
 
   dlBtn.addEventListener("click", function(){
     if(!draft||draft.isNew) return;
+    if(draft.type==="video"){
+      var vd=draft;
+      photoGet("vid:"+vd.id).then(function(b){
+        if(b && typeof b==="object"){
+          saveBlob(b, "현장_"+fileStamp(vd.t)+"_"+(vd.folder||"기본")+"_"+(vd.cat||"동영상")+"_"+vd.seq+"."+vidExt(b.type));
+          toast("영상을 저장합니다");
+        } else { toast("영상 파일을 찾지 못했어요"); }
+      });
+      return;
+    }
     var data = embedMeta(cv.toDataURL("image/jpeg",0.9), draft);
     var a=document.createElement("a");
     a.href=data;
@@ -1071,25 +1274,48 @@ body.selmode .row .thumb{display:none;}
     if(!vlist.length) return;
     var idx=0;
     vlist.forEach(function(e,i){ if(e.id===id) idx=i; });
-    buildViewer();
+    buildViewer(idx);
     vidx=idx;
     vcountEl.textContent=(idx+1)+" / "+vlist.length;
     viewerEl.classList.add("on");
     setTimeout(function(){ vtrackEl.scrollLeft = idx*vtrackEl.clientWidth; }, 30);
   }
-  function buildViewer(){
+  function buildViewer(startIdx){
     vtrackEl.innerHTML="";
-    vlist.forEach(function(e){
+    vlist.forEach(function(e, pageIdx){
       var p=document.createElement("div"); p.className="vpage";
       var box=document.createElement("div"); box.className="vimg";
-      var im=document.createElement("img"); im.alt=""; im.loading="lazy";
-      loadThumbInto(im, e);
-      box.appendChild(im); p.appendChild(box);
-      if(!e.img){
+      if(e.type==="video"){
+        var vd=document.createElement("video");
+        vd.controls=true; vd.setAttribute("playsinline",""); vd.setAttribute("webkit-playsinline","");
+        vd.muted=true; vd.setAttribute("muted",""); vd.preload="metadata";
+        if(pageIdx===startIdx) vd.setAttribute("data-auto","1");
+        if(e.thumb) vd.poster=e.thumb;
         (function(node, id){
-          photoGet(id).then(function(d){ if(d) node.src=d; });
-        })(im, e.id);
+          photoGet("vid:"+id).then(function(b){
+            if(!(b && typeof b==="object")) return;
+            try{
+              var u=URL.createObjectURL(b); vURLs.push(u); node.src=u;
+              if(node.getAttribute("data-auto")==="1"){
+                var pr=node.play(); if(pr && pr.catch) pr.catch(function(){});
+              }
+            }catch(err){}
+          });
+        })(vd, e.id);
+        box.appendChild(vd);
+        var bg=document.createElement("div"); bg.className="vbadge"; bg.textContent="동영상 "+fmtDur(e.dur);
+        box.appendChild(bg);
+      } else {
+        var im=document.createElement("img"); im.alt=""; im.loading="lazy";
+        loadThumbInto(im, e);
+        box.appendChild(im);
+        if(!e.img){
+          (function(node, id){
+            photoGet(id).then(function(d){ if(d) node.src=d; });
+          })(im, e.id);
+        }
       }
+      p.appendChild(box);
       var meta=document.createElement("div"); meta.className="vmeta";
       var tl=document.createElement("div"); tl.className="tagline";
       if(e.cat){ var c=document.createElement("span"); c.className="cat"; c.textContent=e.cat; tl.appendChild(c); }
@@ -1097,18 +1323,45 @@ body.selmode .row .thumb{display:none;}
       if(tl.children.length) meta.appendChild(tl);
       var m=document.createElement("p"); m.className="vmemo"+(e.memo?"":" empty");
       m.textContent=e.memo||"메모 없음"; meta.appendChild(m);
-      var t=document.createElement("div"); t.className="vtime"; t.textContent="#"+e.seq+" · "+fmt(e.t); meta.appendChild(t);
+      var t=document.createElement("div"); t.className="vtime";
+      t.textContent="#"+e.seq+" · "+fmt(e.t)+(e.type==="video"?" · 동영상 "+fmtDur(e.dur)+(e.size?" · "+fmtSize(e.size):""):"");
+      meta.appendChild(t);
       p.appendChild(meta);
       vtrackEl.appendChild(p);
     });
   }
-  function closeViewer(){ viewerEl.classList.remove("on"); vlist=[]; }
+  function pauseVideos(keep){
+    Array.prototype.forEach.call(vtrackEl.querySelectorAll("video"), function(v){
+      var pg=v.parentNode;
+      while(pg && pg.className!=="vpage") pg=pg.parentNode;
+      var i=pg ? Array.prototype.indexOf.call(vtrackEl.children, pg) : -1;
+      if(i!==keep){ try{ v.pause(); }catch(e){} }
+    });
+  }
+  function closeViewer(){
+    pauseVideos(-1);
+    viewerEl.classList.remove("on");
+    vTrackClear();
+    vlist=[];
+  }
+  function vTrackClear(){
+    Array.prototype.forEach.call(vtrackEl.querySelectorAll("video"), function(v){ try{ v.removeAttribute("src"); v.load(); }catch(e){} });
+    vURLs.forEach(function(u){ try{ URL.revokeObjectURL(u); }catch(e){} });
+    vURLs=[];
+    vtrackEl.innerHTML="";
+  }
   vtrackEl.addEventListener("scroll", function(){
     if(!vlist.length) return;
     var w=vtrackEl.clientWidth||1;
     var i=Math.round(vtrackEl.scrollLeft/w);
     if(i<0) i=0; if(i>vlist.length-1) i=vlist.length-1;
-    if(i!==vidx){ vidx=i; vcountEl.textContent=(i+1)+" / "+vlist.length; }
+    if(i!==vidx){
+      vidx=i; vcountEl.textContent=(i+1)+" / "+vlist.length;
+      pauseVideos(i);
+      var pg=vtrackEl.children[i];
+      var v=pg ? pg.querySelector("video") : null;
+      if(v){ try{ var pr=v.play(); if(pr && pr.catch) pr.catch(function(){}); }catch(e){} }
+    }
   });
   $("vclose").addEventListener("click", closeViewer);
   $("vedit").addEventListener("click", function(){
@@ -1150,8 +1403,8 @@ body.selmode .row .thumb{display:none;}
     if(!ids.length){ toast("먼저 기록을 골라 주세요"); return; }
     if(this.dataset.armed!=="1"){ this.dataset.armed="1"; this.textContent="한 번 더"; return; }
     this.dataset.armed=""; this.textContent="삭제";
-    ids.forEach(function(id){ localStorage.removeItem(PREFIX+id); photoDel(id); photoDel("raw:"+id); photoDel("th:"+id); });
-    setSelMode(false); toast(ids.length+"건을 지웠습니다");
+    ids.forEach(function(id){ localStorage.removeItem(PREFIX+id); photoDel(id); photoDel("raw:"+id); photoDel("th:"+id); photoDel("vid:"+id); });
+    setSelMode(false); lastQuotaAt=0; toast(ids.length+"건을 지웠습니다");
   });
 
   function openPicker(mode){
@@ -1173,17 +1426,13 @@ body.selmode .row .thumb{display:none;}
   psheet.addEventListener("click", function(ev){ if(ev.target===psheet) psheet.classList.remove("on"); });
   function applyPick(folder){
     var list=selList(), n=0;
-    if(pickMode==="copy" && (allEntries().length+list.length>LIMIT || usedBytes()>SOFT_BYTES)){
-      psheet.classList.remove("on");
-      toast("공간이 부족해 복사하지 못했습니다. 내보내기 뒤 지워 주세요");
-      return;
-    }
     list.forEach(function(e){
       try{
         if(pickMode==="move"){
           e.folder=folder; writeJSON(PREFIX+e.id, e); n++;
         } else {
           var c={ id:String(Date.now())+Math.floor(Math.random()*100000), seq:nextSeq(), t:e.t, folder:folder, cat:e.cat||"", memo:e.memo||"", thumb:e.thumb };
+          if(e.type==="video"){ c.type="video"; c.dur=e.dur; c.size=e.size; }
           if(e.strokes && e.strokes.length){ c.strokes=e.strokes; }
           if(e.img){ c.img=e.img; }
           writeJSON(PREFIX+c.id, c); n++;
@@ -1192,6 +1441,7 @@ body.selmode .row .thumb{display:none;}
             else { photoGet(from).then(function(d){ if(d) photoPut(to, d); }); }
             photoGet("raw:"+from).then(function(r){ if(r) photoPut("raw:"+to, r); });
             photoGet("th:"+from).then(function(t){ if(t) photoPut("th:"+to, t); });
+            photoGet("vid:"+from).then(function(v){ if(v) photoPut("vid:"+to, v); });
           })(e.id, c.id, e.img);
         }
       }catch(err){}
@@ -1390,7 +1640,9 @@ body.selmode .row .thumb{display:none;}
     return new Blob(parts.concat(central,[eocd]), {type:mime||"application/zip"});
   }
   function photoName(e, dir){
-    return (dir||"사진")+"/현장_"+fileStamp(e.t)+"_"+(e.folder||"기본")+"_"+(e.cat||"기록")+"_"+e.seq+".jpg";
+    var kind = (e.type==="video") ? "동영상" : "현장";
+    var tail = (e.type==="video") ? "_썸네일" : "";
+    return (dir||"사진")+"/"+kind+"_"+fileStamp(e.t)+"_"+(e.folder||"기본")+"_"+(e.cat||"기록")+"_"+e.seq+tail+".jpg";
   }
   function saveBlob(blob, name){
     var url=URL.createObjectURL(blob);
@@ -1500,7 +1752,7 @@ body.selmode .row .thumb{display:none;}
     var targets=allEntries().filter(function(e){ return e.folder===f.name; });
     targets.forEach(function(e){
       try{ localStorage.removeItem(PREFIX+e.id); }catch(err){}
-      photoDel(e.id); photoDel("raw:"+e.id); photoDel("th:"+e.id);
+      photoDel(e.id); photoDel("raw:"+e.id); photoDel("th:"+e.id); photoDel("vid:"+e.id);
     });
     writeJSON(FOLD_KEY, folders().filter(function(x){ return x.id!==f.id; }));
     if(curFolder===f.name){ curFolder=""; sessionSet(CUR_KEY,""); }
@@ -1603,6 +1855,13 @@ body.selmode .row .thumb{display:none;}
       +'<p:spPr><a:xfrm><a:off x="'+x+'" y="'+y+'"/><a:ext cx="'+cx+'" cy="'+cy+'"/></a:xfrm>'
       +'<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="'+colorHex+'"/></a:solidFill><a:ln><a:noFill/></a:ln></p:spPr></p:sp>';
   }
+  function mediaTimingXml(spid, idBase){
+    return '<p:par><p:cTn id="'+idBase+'" fill="hold"><p:stCondLst><p:cond delay="indefinite"/></p:stCondLst><p:childTnLst>'
+      +'<p:par><p:cTn id="'+(idBase+1)+'" fill="hold"><p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst>'
+      +'<p:par><p:cTn id="'+(idBase+2)+'" presetID="1" presetClass="mediacall" presetSubtype="0" fill="hold" nodeType="afterEffect"><p:stCondLst><p:cond delay="0"/></p:stCondLst><p:childTnLst>'
+      +'<p:cmd type="call" cmd="playFrom(0.0)"><p:cBhvr><p:cTn id="'+(idBase+3)+'" dur="1" fill="hold"/><p:tgtEl><p:spTgt spid="'+spid+'"/></p:tgtEl></p:cBhvr></p:cmd>'
+      +'</p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par>';
+  }
   function makePptx(folderTitle, items){
     var enc=new TextEncoder();
     var EMU=914400;
@@ -1610,6 +1869,7 @@ body.selmode .row .thumb{display:none;}
     var files=[];
     var slideCount=Math.ceil(items.length/2);
     var mediaAdded={};
+    var vEmbeddedAll=0, vPosterAll=0;
 
     var grpPr='<p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>';
     var masterXml='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
@@ -1677,6 +1937,7 @@ body.selmode .row .thumb{display:none;}
       var shapes='';
       var sRels='<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="../slideLayouts/slideLayout1.xml"/>';
       var rSeq=2;
+      var timingPars="", timingId=3, vEmbedded=0, vPoster=0;
 
       var hdrText=(folderTitle||"현장 기록")+"  |  현장 점검 기록";
       shapes+=pptTextBox(spId++, Math.round(0.23*EMU), Math.round(0.12*EMU), Math.round(8.2*EMU), Math.round(0.36*EMU), pptPara(hdrText, 16, true, "1F2937"));
@@ -1704,24 +1965,61 @@ body.selmode .row .thumb{display:none;}
           var scale=Math.min(boxW/it.w, boxH/it.h);
           var picW=Math.round(it.w*scale), picH=Math.round(it.h*scale);
           var picX=Math.round(slotX + (boxW-picW)/2), picY=Math.round(boxY + (boxH-picH)/2);
-          shapes+='<p:pic><p:nvPicPr><p:cNvPr id="'+(spId++)+'" name="사진 '+(s*2+col+1)+'"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr>'
-            +'<p:blipFill><a:blip r:embed="'+imgRid+'"/><a:stretch><a:fillRect/></a:stretch></p:blipFill>'
-            +'<p:spPr><a:xfrm><a:off x="'+picX+'" y="'+picY+'"/><a:ext cx="'+picW+'" cy="'+picH+'"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>';
-          if(it.strokes && it.strokes.length){
-            it.strokes.forEach(function(st){
-              shapes+=strokeShapeXml(st, picX, picY, picW, picH, spId++);
-            });
+          var isVideoItem = !!(it.entry && it.entry.type==="video");
+          var embedVid=false, vRid="", mRid="";
+          if(isVideoItem && it.video && it.video.bytes && it.video.bytes.length){
+            try{
+              var vFile='media_'+(vEmbeddedAll+vEmbedded+1)+'.'+it.video.ext;
+              if(!mediaAdded[vFile]){
+                mediaAdded[vFile]=true;
+                files.push({ name:'ppt/media/'+vFile, data:it.video.bytes });
+              }
+              vRid='rId'+(rSeq++); mRid='rId'+(rSeq++);
+              sRels+='<Relationship Id="'+vRid+'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/video" Target="../media/'+vFile+'"/>';
+              sRels+='<Relationship Id="'+mRid+'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/media" Target="../media/'+vFile+'"/>';
+              embedVid=true;
+            }catch(ve){ embedVid=false; }
+          }
+          if(embedVid){
+            var vidShapeId=spId++;
+            shapes+='<p:pic><p:nvPicPr><p:cNvPr id="'+vidShapeId+'" name="동영상 '+(s*2+col+1)+'"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr>'
+              +'<p:nvPr><a:videoFile r:link="'+vRid+'"/><p:extLst><p:ext uri="{DAA4B4D4-6D71-4841-9C94-3DE7FCFB9230}"><p14:media xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main" r:embed="'+mRid+'"/></p:ext></p:extLst></p:nvPr></p:nvPicPr>'
+              +'<p:blipFill><a:blip r:embed="'+imgRid+'"/><a:stretch><a:fillRect/></a:stretch></p:blipFill>'
+              +'<p:spPr><a:xfrm><a:off x="'+picX+'" y="'+picY+'"/><a:ext cx="'+picW+'" cy="'+picH+'"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>';
+            timingPars+=mediaTimingXml(vidShapeId, timingId);
+            timingId+=4;
+            vEmbedded++;
+          } else {
+            if(isVideoItem) vPoster++;
+            shapes+='<p:pic><p:nvPicPr><p:cNvPr id="'+(spId++)+'" name="사진 '+(s*2+col+1)+'"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr>'
+              +'<p:blipFill><a:blip r:embed="'+imgRid+'"/><a:stretch><a:fillRect/></a:stretch></p:blipFill>'
+              +'<p:spPr><a:xfrm><a:off x="'+picX+'" y="'+picY+'"/><a:ext cx="'+picW+'" cy="'+picH+'"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>';
+            if(it.strokes && it.strokes.length){
+              it.strokes.forEach(function(st){
+                shapes+=strokeShapeXml(st, picX, picY, picW, picH, spId++);
+              });
+            }
           }
         }
         var memoText=it.entry.memo||"(메모 없음)";
+        if(it.entry && it.entry.type==="video"){
+          memoText="동영상 "+fmtDur(it.entry.dur)+(it.entry.size?" ("+fmtSize(it.entry.size)+")":"")+"\n"+memoText;
+        }
         shapes+=pptTextBox(spId++, slotX, memoY, boxW, memoH, pptPara(memoText, 14, false, it.entry.memo?"111827":"9CA3AF"));
       }
+      vEmbeddedAll+=vEmbedded; vPosterAll+=vPoster;
+
+      var timingXml = timingPars ? ('<p:timing><p:tnLst><p:par><p:cTn id="1" dur="indefinite" restart="never" nodeType="tmRoot"><p:childTnLst>'
+        +'<p:seq concurrent="1" nextAc="seek"><p:cTn id="2" dur="indefinite" nodeType="mainSeq"><p:childTnLst>'+timingPars+'</p:childTnLst></p:cTn>'
+        +'<p:prevCondLst><p:cond evt="onPrev" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:prevCondLst>'
+        +'<p:nextCondLst><p:cond evt="onNext" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond></p:nextCondLst>'
+        +'</p:seq></p:childTnLst></p:cTn></p:par></p:tnLst></p:timing>') : "";
 
       var slideXml='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
         +'<p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">'
         +'<p:cSld><p:bg><p:bgPr><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill><a:effectLst/></p:bgPr></p:bg>'
         +'<p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>'+grpPr
-        +shapes+'</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>';
+        +shapes+'</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>'+timingXml+'</p:sld>';
       files.push({ name:'ppt/slides/slide'+sNum+'.xml', data:enc.encode(slideXml) });
       files.push({ name:'ppt/slides/_rels/slide'+sNum+'.xml.rels', data:enc.encode('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+sRels+'</Relationships>') });
     }
@@ -1732,6 +2030,7 @@ body.selmode .row .thumb{display:none;}
       +'<Default Extension="xml" ContentType="application/xml"/>'
       +'<Default Extension="jpg" ContentType="image/jpeg"/>'
       +'<Default Extension="png" ContentType="image/png"/>'
+      +'<Default Extension="mp4" ContentType="video/mp4"/>'
       +ctOverrides+'</Types>';
     var rootRels='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
       +'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
@@ -1776,7 +2075,35 @@ body.selmode .row .thumb{display:none;}
     files.push({ name:'ppt/slideLayouts/slideLayout1.xml', data:enc.encode(layoutXml) });
     files.push({ name:'ppt/slideLayouts/_rels/slideLayout1.xml.rels', data:enc.encode(layoutRels) });
     files.push({ name:'ppt/theme/theme1.xml', data:enc.encode(themeXml) });
-    return zipMake(files, "application/vnd.openxmlformats-officedocument.presentationml.presentation");
+    var pptBlob=zipMake(files, "application/vnd.openxmlformats-officedocument.presentationml.presentation");
+    return { blob:pptBlob, vids:vEmbeddedAll, posters:vPosterAll };
+  }
+
+  /* 동영상 항목: 포스터(첫 프레임) + mp4 원본 바이트 → PPTX에서 재생되는 영상으로 삽입 */
+  function videoPptxItem(e){
+    var pPoster = e.thumb ? Promise.resolve(e.thumb) : photoGet("th:"+e.id);
+    return Promise.all([pPoster, photoGet("vid:"+e.id)]).then(function(pair){
+      var poster=pair[0]||"", vb=pair[1];
+      var canEmbed = !!vb && (typeof vb==="object") && /mp4|m4v/i.test(String(vb.type||""));
+      var pDim = poster ? imgDim(poster) : Promise.resolve({ w:1280, h:720 });
+      var pBytes = canEmbed ? blobBytes(vb) : Promise.resolve(null);
+      return Promise.all([pDim, pBytes]).then(function(q){
+        var dim=q[0], vbytes=q[1];
+        var useVid = !!(canEmbed && vbytes && vbytes.length && poster);
+        var imgBytes=null;
+        if(poster){ try{ imgBytes=dataUrlBytes(poster); }catch(err){ imgBytes=null; } }
+        return {
+          entry:e,
+          bytes:imgBytes,
+          ext:"jpg",
+          w:dim.w, h:dim.h,
+          strokes:[],
+          video: useVid ? { bytes:vbytes, ext:"mp4" } : null
+        };
+      });
+    }).catch(function(){
+      return { entry:e, bytes:null, ext:"jpg", w:1280, h:720, strokes:[], video:null };
+    });
   }
 
   $("pptx").addEventListener("click", function(ev){
@@ -1788,6 +2115,7 @@ body.selmode .row .thumb{display:none;}
     setTimeout(function(){
       var sorted=view.slice().sort(function(a,b){ return a.seq-b.seq; });
       var tasks=sorted.map(function(e){
+        if(e.type==="video") return videoPptxItem(e);
         var pMain = e.img ? Promise.resolve(e.img) : photoGet(e.id).then(function(d){ return d||e.thumb||""; });
         var pRaw = photoGet("raw:"+e.id);
         return Promise.all([pMain, pRaw]).then(function(pair){
@@ -1820,9 +2148,16 @@ body.selmode .row .thumb{display:none;}
       });
       Promise.all(tasks).then(function(items){
         var titleName = (curFolder && curFolder!=="__NONE__") ? curFolder : "현장 기록";
-        var blob = makePptx(titleName, items);
+        var made = makePptx(titleName, items);
+        var blob = (made && made.blob) ? made.blob : made;
         var fname = (titleName==="현장 기록"?"현장보고서":titleName)+"_"+fileStamp(Date.now())+".pptx";
-        try{ saveBlob(blob, fname); toast(sorted.length+"건 · PPT 보고서를 만들었습니다"); }
+        try{
+          saveBlob(blob, fname);
+          var msg=sorted.length+"건 · PPT 보고서를 만들었습니다";
+          if(made && made.vids) msg+=" · 영상 "+made.vids+"건은 슬라이드에서 재생됩니다";
+          if(made && made.posters) msg+=" · 영상 "+made.posters+"건은 썸네일로 대체";
+          toast(msg);
+        }
         catch(err){ toast("PPT를 만들지 못했어요"); }
       });
     }, 60);
@@ -1839,10 +2174,17 @@ body.selmode .row .thumb{display:none;}
       var sorted=view.slice().sort(function(a,b){ return a.seq-b.seq; });
       var head="현장 기록"+(curFolder?" — "+curFolder:"")+" / "+sorted.length+"건\n\n";
       var lines=sorted.map(function(e){
-        return "#"+e.seq+"  "+fmt(e.t)+"  [분류: "+(e.cat||"-")+"]"+(e.folder?"  [폴더: "+e.folder+"]":"")+"\n"+e.memo;
+        return "#"+e.seq+"  "+fmt(e.t)+"  [분류: "+(e.cat||"-")+"]"+(e.folder?"  [폴더: "+e.folder+"]":"")+(e.type==="video"?"  [동영상 "+fmtDur(e.dur)+(e.size?" · "+fmtSize(e.size):"")+"]":"")+"\n"+(e.memo||"");
       });
-      var files=[{ name:"메모.txt", data:enc.encode(head+lines.join("\n\n---\n\n")) }];
+      var files=[{ name:"메모.txt", data:enc.encode(head+lines.join("\n\n---\n\n")+(function(){
+        var vc=sorted.filter(function(e){ return e.type==="video"; }).length;
+        return vc ? ("\n\n※ 동영상 "+vc+"건은 영상 파일 대신 첫 프레임 썸네일로 들어 있습니다. 영상 원본은 앱에서 기록을 열고 '영상 저장'을 누르거나 PPT로 받으세요.") : "";
+      })()) }];
       var tasks=sorted.map(function(e){
+        if(e.type==="video"){
+          var pV = e.thumb ? Promise.resolve(e.thumb) : photoGet("th:"+e.id);
+          return Promise.all([pV, Promise.resolve("")]);
+        }
         var pMain = e.img ? Promise.resolve(e.img) : photoGet(e.id).then(function(d){ return d||e.thumb||""; });
         var pRaw = photoGet("raw:"+e.id);
         return Promise.all([pMain, pRaw]);
@@ -1850,8 +2192,9 @@ body.selmode .row .thumb{display:none;}
       Promise.all(tasks).then(function(pairs){
         pairs.forEach(function(pair,i){
           var u=pair[0], r=pair[1]||u;
+          var isVid=!!(sorted[i] && sorted[i].type==="video");
           if(u) files.push({ name:photoName(sorted[i],"사진"), data:dataUrlBytes(embedMeta(u, sorted[i])) });
-          if(r) files.push({ name:photoName(sorted[i],"원본"), data:dataUrlBytes(embedMeta(r, sorted[i])) });
+          if(r && !isVid) files.push({ name:photoName(sorted[i],"원본"), data:dataUrlBytes(embedMeta(r, sorted[i])) });
         });
         var name="현장기록_"+fileStamp(Date.now())+".zip";
         try{ saveBlob(zipMake(files), name); toast(sorted.length+"건 · 표시본+원본+메모를 내보냈습니다"); }

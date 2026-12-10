@@ -1231,7 +1231,7 @@ body.selmode .row .thumb{display:none;}
     if(!draft||draft.isNew) return;
     if(delBtn.dataset.armed!=="1"){ delBtn.dataset.armed="1"; delBtn.textContent="한 번 더 누르면 삭제됩니다"; return; }
     localStorage.removeItem(PREFIX+draft.id);
-    photoDel(draft.id); photoDel("raw:"+draft.id); photoDel("th:"+draft.id); photoDel("vid:"+draft.id); photoDel("vidfix:"+draft.id); photoDel("vidfix2:"+draft.id);
+    photoDel(draft.id); photoDel("raw:"+draft.id); photoDel("th:"+draft.id); photoDel("vid:"+draft.id); photoDel("vidfix:"+draft.id); photoDel("vidfix2:"+draft.id); photoDel("vidfix3:"+draft.id);
     closeEditor(); lastQuotaAt=0; render(); toast("삭제했습니다");
   });
 
@@ -1403,7 +1403,7 @@ body.selmode .row .thumb{display:none;}
     if(!ids.length){ toast("먼저 기록을 골라 주세요"); return; }
     if(this.dataset.armed!=="1"){ this.dataset.armed="1"; this.textContent="한 번 더"; return; }
     this.dataset.armed=""; this.textContent="삭제";
-    ids.forEach(function(id){ localStorage.removeItem(PREFIX+id); photoDel(id); photoDel("raw:"+id); photoDel("th:"+id); photoDel("vid:"+id); photoDel("vidfix:"+id); photoDel("vidfix2:"+id); });
+    ids.forEach(function(id){ localStorage.removeItem(PREFIX+id); photoDel(id); photoDel("raw:"+id); photoDel("th:"+id); photoDel("vid:"+id); photoDel("vidfix:"+id); photoDel("vidfix2:"+id); photoDel("vidfix3:"+id); });
     setSelMode(false); lastQuotaAt=0; toast(ids.length+"건을 지웠습니다");
   });
 
@@ -1752,7 +1752,7 @@ body.selmode .row .thumb{display:none;}
     var targets=allEntries().filter(function(e){ return e.folder===f.name; });
     targets.forEach(function(e){
       try{ localStorage.removeItem(PREFIX+e.id); }catch(err){}
-      photoDel(e.id); photoDel("raw:"+e.id); photoDel("th:"+e.id); photoDel("vid:"+e.id); photoDel("vidfix:"+e.id); photoDel("vidfix2:"+e.id);
+      photoDel(e.id); photoDel("raw:"+e.id); photoDel("th:"+e.id); photoDel("vid:"+e.id); photoDel("vidfix:"+e.id); photoDel("vidfix2:"+e.id); photoDel("vidfix3:"+e.id);
     });
     writeJSON(FOLD_KEY, folders().filter(function(x){ return x.id!==f.id; }));
     if(curFolder===f.name){ curFolder=""; sessionSet(CUR_KEY,""); }
@@ -2142,6 +2142,75 @@ body.selmode .row .thumb{display:none;}
     if (z === 0) return 0;
     return (Math.pow(2, z) - 1) + this.u(z);
   };
+  BitR.prototype.se = function () {
+    var k = this.ue();
+    return (k % 2) ? (k + 1) / 2 : -(k / 2);
+  };
+
+  /* ---------- SPS VUI: 색 정보(colr)·화면비(pasp) ----------
+     ffmpeg 이 리먹스할 때와 같은 규칙으로 stsd 안에 넣는다. */
+  var SAR = [[1, 1], [1, 1], [12, 11], [10, 11], [16, 11], [40, 33], [24, 11], [20, 11],
+    [32, 11], [80, 33], [18, 11], [15, 11], [64, 33], [160, 99], [4, 3], [3, 2], [2, 1]];
+  function spsInfo(avcC) {
+    try {
+      var d = avcC, nSps = d[5] & 31;
+      if (!nSps) return null;
+      var len = ru16(d, 6);
+      var nal = rbsp(d, 8, len);
+      var b = new BitR(nal.subarray(1));
+      var prof = b.u(8), i, j;
+      b.u(8); b.u(8);
+      b.ue();
+      if ([100, 110, 122, 244, 44, 83, 86, 118, 128, 138, 139, 134, 135].indexOf(prof) >= 0) {
+        var chroma = b.ue();
+        if (chroma === 3) b.u(1);
+        b.ue(); b.ue(); b.u(1);
+        if (b.bit()) {
+          var ns = chroma === 3 ? 12 : 8;
+          for (i = 0; i < ns; i++) {
+            if (b.bit()) {
+              var size = i < 6 ? 16 : 64, last = 8, next = 8;
+              for (j = 0; j < size; j++) {
+                if (next !== 0) next = (last + b.se() + 256) & 255;
+                if (next !== 0) last = next;
+              }
+            }
+          }
+        }
+      }
+      b.ue();
+      var poc = b.ue();
+      if (poc === 0) b.ue();
+      else if (poc === 1) {
+        b.u(1); b.se(); b.se();
+        var cyc = b.ue();
+        for (i = 0; i < cyc; i++) b.se();
+      }
+      b.ue();
+      b.u(1);
+      b.ue(); b.ue();
+      var fmo = b.bit();
+      if (!fmo) b.u(1);
+      b.u(1);
+      if (b.bit()) { b.ue(); b.ue(); b.ue(); b.ue(); }
+      if (!b.bit()) return null;                       /* vui 없음 */
+      var out = { colr: null, pasp: null };
+      if (b.bit()) {                                   /* aspect_ratio_info */
+        var idc = b.u(8), sw = 1, sh = 1;
+        if (idc === 255) { sw = b.u(16); sh = b.u(16); }
+        else if (idc < SAR.length) { sw = SAR[idc][0]; sh = SAR[idc][1]; }
+        if (idc !== 0 && sw > 0 && sh > 0) out.pasp = [sw, sh];
+      }
+      if (b.bit()) b.u(1);                             /* overscan */
+      if (!b.bit()) return out;                        /* video_signal_type */
+      b.u(3);
+      var full = b.u(1);
+      if (!b.bit()) return out;                        /* colour_description */
+      var pri = b.u(8), trc = b.u(8), mtx = b.u(8);
+      if (pri || trc || mtx) out.colr = [pri, trc, mtx, full];
+      return out;
+    } catch (e) { return null; }
+  }
   function avcBitDepth(d, avcC) {
     try {
       var p = body(avcC);
@@ -2445,6 +2514,39 @@ body.selmode .row .thumb{display:none;}
     return '';
   }
 
+  /* 오디오 샘플 엔트리가 파워포인트가 받아들이는 모양인지:
+     FullBox · ES_ID≠0 · 4바이트 서술자 길이 · ASC 있음 */
+  function audioOkay(d, info) {
+    if (!info.audio) return true;
+    var a = info.audio;
+    if (!(a.entry.type === 'mp4a' && a.entry.esds)) return false;
+    var st = esdsParse(d, a.entry.esds);
+    return !!(st.wide && st.esId > 0 && st.asc && st.asc.length >= 2);
+  }
+
+  /* 재인코딩 없이 컨테이너만 다시 쓴다(같은 비디오/오디오 샘플, 표준 stsd·박스 구조) */
+  function remuxOnly(d, info) {
+    var v = info.video, e = v.entry;
+    if (!e.avcC) return null;
+    var avcC = d.subarray(body(e.avcC), e.avcC.p + e.avcC.s);
+    var chunks = [], i;
+    for (i = 0; i < v.samples.length; i++) {
+      var s = v.samples[i];
+      chunks.push({ data: d.subarray(s.off, s.off + s.size), key: !!s.sync });
+    }
+    var audio = null;
+    try { audio = audioTrack(d, info.audio); } catch (err) { audio = null; }
+    if (info.audio && !audio) return null;
+    var vname = d.subarray(e.p + 50, e.p + 82);
+    if (vname.length !== 32) vname = null;
+    var mp4 = mux({ w: e.width, h: e.height, avcC: avcC, chunks: chunks, audio: audio, vname: vname });
+    var n = 0, o = 0, j;
+    for (j = 0; j < mp4.parts.length; j++) n += mp4.parts[j].length;
+    var out = new Uint8Array(n);
+    for (j = 0; j < mp4.parts.length; j++) { out.set(mp4.parts[j], o); o += mp4.parts[j].length; }
+    return out;
+  }
+
   function convert(blob, opt) {
     opt = opt || {};
     var onP = opt.onProgress || function () { };
@@ -2455,6 +2557,26 @@ body.selmode .row .thumb{display:none;}
       if (!(global.VideoDecoder && global.VideoEncoder)) throw new VErr('no-webcodecs');
       var why = needsFix(d, info);
       if (!why) {
+        /* 영상은 그대로 둘 수 있는데 오디오 샘플 엔트리만 파워포인트가 싫어하는 모양이면 재인코딩 없이 재포장 */
+        if (!audioOkay(d, info)) {
+          var st0 = info.video.stts && info.video.stts.length === 1 ? info.video.stts[0][1] : 0;
+          var fpsOk = st0 > 0 && Math.abs(info.video.timescale / st0 - FPS) < 0.2;
+          if (fpsOk) {
+            try {
+              var rx = remuxOnly(d, info);
+              if (rx && rx.length) {
+                return {
+                  changed: true, blob: new Blob([rx], { type: 'video/mp4' }), reason: 'audio-esds', remux: true,
+                  w: info.video.entry.width, h: info.video.entry.height,
+                  dur: info.video.durTicks / info.video.timescale,
+                  bytes: rx.length, srcBytes: d.length, audio: !!info.audio,
+                  fit: rx.length <= d.length
+                };
+              }
+            } catch (e1) { }
+          }
+          return transcode(d, info, onP).then(function (res) { res.reason = 'audio-esds'; return res; });
+        }
         return {
           changed: false, blob: blob, reason: 'ok',
           w: info.video.entry.width, h: info.video.entry.height,
@@ -2652,7 +2774,9 @@ body.selmode .row .thumb{display:none;}
           if (!avcC) throw new VErr('no-avcc');
           var audio = null;
           try { audio = audioTrack(d, info.audio); } catch (e4) { audio = null; }
-          var mp4 = mux({ w: outW, h: outH, avcC: avcC, chunks: chunks, audio: audio });
+          var vname = d.subarray(info.video.entry.p + 50, info.video.entry.p + 82);
+          if (vname.length !== 32) vname = null;
+          var mp4 = mux({ w: outW, h: outH, avcC: avcC, chunks: chunks, audio: audio, vname: vname });
           var outBlob = new Blob(mp4.parts, { type: 'video/mp4' });
           onP(100);
           resolve({
@@ -2670,11 +2794,74 @@ body.selmode .row .thumb{display:none;}
     });
   }
 
+  /* ---------- MP4 서술자(descriptor): 파워포인트가 읽는 esds 구조 ----------
+     ffmpeg 이 쓰는 것과 같은 모양으로 만든다. 길이는 항상 4바이트 인코딩,
+     ES_ID 는 트랙 번호(오디오 2), DecoderConfig 안에 ASC(05)와 SLConfig(06)를 차례로. */
+  function putDescr(tag, payload) {
+    var n = payload.length;
+    return cat([new Uint8Array([tag,
+      0x80 | ((n >>> 21) & 0x7f), 0x80 | ((n >>> 14) & 0x7f),
+      0x80 | ((n >>> 7) & 0x7f), n & 0x7f]), payload]);
+  }
+  function esdsBox(esId, asc, maxBr, avgBr) {
+    var dcd = putDescr(0x04, cat([
+      new Uint8Array([0x40, 0x15, 0, 0, 0]),          /* MPEG-4 Audio, AudioStream, bufferSizeDB */
+      b32(maxBr >>> 0), b32(avgBr >>> 0),
+      (asc && asc.length) ? putDescr(0x05, asc) : new Uint8Array(0)
+    ]));
+    var es = putDescr(0x03, cat([b16(esId), new Uint8Array([0]), dcd,
+      putDescr(0x06, new Uint8Array([0x02]))]));
+    return fbox('esds', 0, 0, [es]);
+  }
+  /* 원본 esds 해석: ASC(DecoderSpecificInfo, tag 05)와 ES_ID, 길이 인코딩 방식 */
+  function esdsParse(d, box) {
+    var p0 = body(box), end = box.p + box.s, asc = null, esId = -1, wide = true;
+    /* 정상 esds 는 FullBox(버전/플래그 4바이트)지만, 그 없이 쓰인 파일도 받아 준다 */
+    var p = (d[p0] === 0x03) ? p0 : p0 + 4;
+    function rlen() {
+      var n = 0, v, k = 0, b0 = d[p];
+      do { if (p >= end) return -1; v = d[p++]; n = (n << 7) | (v & 0x7f); k++; } while ((v & 0x80) && k < 4);
+      if (!(b0 & 0x80)) wide = false;              /* 1바이트 길이 인코딩 */
+      return n;
+    }
+    function walk(stop) {
+      while (p < stop) {
+        var tag = d[p++], len = rlen();
+        if (len < 0 || p + len > end) return;
+        var ep = p + len;
+        if (tag === 0x03) {
+          if (esId < 0) esId = ru16(d, p);
+          p += 2;
+          if (p < ep) { var fl = d[p++]; if (fl & 0x80) p += 2; walk(ep); }
+        } else if (tag === 0x04) { p += 13; walk(ep); }
+        else if (tag === 0x05) { if (len > 0 && len <= 8) asc = d.slice(p, ep); }
+        p = ep;
+      }
+    }
+    walk(end);
+    return { asc: asc, esId: esId, wide: wide };
+  }
+  /* 2바이트 AAC-LC ASC 는 애플·ffmpeg 처럼 SBR 없음(56 e5 00)을 명시한 5바이트로 */
+  function ascWide(asc) {
+    if (!asc || !asc.length) return asc;
+    if (asc.length === 2 && ((asc[0] >> 3) & 0x1f) === 2) return cat([asc, new Uint8Array([0x56, 0xe5, 0x00])]);
+    return asc;
+  }
+  var FREQ_IDX = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350];
+  function ascFromEntry(rate, ch) {
+    var i, fi = -1;
+    for (i = 0; i < FREQ_IDX.length; i++) if (FREQ_IDX[i] === rate) { fi = i; break; }
+    if (fi < 0) for (i = 0; i < FREQ_IDX.length; i++) if (Math.abs(FREQ_IDX[i] - rate) / rate < 0.02) { fi = i; break; }
+    if (fi < 0) fi = 3;
+    var chn = (ch > 0 && ch <= 7) ? ch : 2;
+    return new Uint8Array([(2 << 3) | (fi >> 1), ((fi & 1) << 7) | (chn << 3), 0x56, 0xe5, 0x00]);
+  }
+
   /* ---------- 오디오 트랙 (AAC 원본 샘플 그대로 복사) ---------- */
   function audioTrack(d, a) {
     if (!a) return null;
     if (!(a.entry.type === 'mp4a' && a.entry.esds)) return null;
-    var esds = d.subarray(body(a.entry.esds) + 4, a.entry.esds.p + a.entry.esds.s);
+    var asc = ascWide(esdsParse(d, a.entry.esds).asc || ascFromEntry(a.entry.sampleRate || 48000, a.entry.channels || 2));
     var samples = [], i, last = a.timescale > 0 ? Math.round(a.timescale * 1024 / 48000) : 1024;
     for (i = 0; i < a.samples.length; i++) {
       var s = a.samples[i];
@@ -2696,13 +2883,14 @@ body.selmode .row .thumb{display:none;}
     return {
       timescale: a.timescale, samples: samples, stts: entries,
       channels: a.entry.channels || 2, sampleRate: a.entry.sampleRate || 48000,
-      durTicks: t, editStart: edit, esds: esds
+      durTicks: t, editStart: edit, asc: asc
     };
   }
 
   /* ---------- MP4 먹서 ----------
      moov 먼저(faststart) + 비디오/오디오 샘플을 1초 창 단위로 맞물려 mdat 에 배치.
-     edts/elst, btrt, pasp, udta/meta 를 넣어 파워포인트가 받아들이는 표준 구조에 맞춘다. */
+     stsd(esds) · sgpd/sbgp · colr/pasp · btrt · elst · udta/meta 를 ffmpeg 리먹스 결과와
+     같은 구조로 써서 파워포인트(Media Foundation)가 그대로 받아들이게 한다. */
   function mux(o) {
     var i, j, w;
     var vt = V_TIMESCALE;
@@ -2711,6 +2899,8 @@ body.selmode .row .thumb{display:none;}
     var vTick = Math.round(vt / FPS);
     var vDur = nV * vTick;
     var ftyp = box('ftyp', [txt('isom'), b32(512), txt('isom'), txt('iso2'), txt('avc1'), txt('mp41')]);
+    var free = box('free', []);
+    var vsi = spsInfo(o.avcC);
     var a = o.audio;
 
     var movieTs = 1000;
@@ -2775,14 +2965,19 @@ body.selmode .row .thumb{display:none;}
 
     function makeMoov(vOff, aOff) {
       var tv = chunkTable(vc, vOff);
-      var stsdV = fbox('stsd', 0, 0, [b32(1), box('avc1', [
+      var vParts = [
         zeros(6), b16(1), b16(0), b16(0), zeros(12),
         b16(o.w), b16(o.h), b32(0x00480000), b32(0x00480000), b32(0), b16(1),
-        zeros(32), b16(0x0018), b16(0xffff),
-        box('avcC', [o.avcC]),
-        fbox('pasp', 0, 0, [b32(1), b32(1)]),
-        box('btrt', [b32(0), b32(vMaxBr), b32(vAvgBr)])
-      ])]);
+        (o.vname && o.vname.length === 32) ? o.vname : zeros(32), b16(0x0018), b16(0xffff),
+        box('avcC', [o.avcC])
+      ];
+      if (vsi && vsi.colr) {
+        vParts.push(box('colr', [txt('nclx'), b16(vsi.colr[0]), b16(vsi.colr[1]), b16(vsi.colr[2]),
+          new Uint8Array([vsi.colr[3] ? 0x80 : 0])]));
+      }
+      if (vsi && vsi.pasp) vParts.push(box('pasp', [b32(vsi.pasp[0]), b32(vsi.pasp[1])]));
+      vParts.push(box('btrt', [b32(0), b32(vAvgBr), b32(vAvgBr)]));
+      var stsdV = fbox('stsd', 0, 0, [b32(1), box('avc1', vParts)]);
       var sttsV = fbox('stts', 0, 0, [b32(1), b32(nV), b32(vTick)]);
       var szParts = [b32(0), b32(nV)];
       for (i = 0; i < nV; i++) szParts.push(b32(vSamples[i].data.length));
@@ -2811,8 +3006,8 @@ body.selmode .row .thumb{display:none;}
           zeros(6), b16(1), b16(0), b16(0), b32(0),
           b16(a.channels), b16(16), b16(0), b16(0),
           b32((a.sampleRate & 0xffff) << 16),
-          box('esds', [a.esds]),
-          box('btrt', [b32(0), b32(aMaxBr), b32(aAvgBr)])
+          esdsBox(2, a.asc, aAvgBr, aAvgBr),
+          box('btrt', [b32(0), b32(aAvgBr), b32(aAvgBr)])
         ])]);
         var sttsParts = [b32(a.stts.length)], aDur = 0;
         for (i = 0; i < a.stts.length; i++) { sttsParts.push(b32(a.stts[i][0]), b32(a.stts[i][1])); aDur += a.stts[i][0] * a.stts[i][1]; }
@@ -2820,7 +3015,10 @@ body.selmode .row .thumb{display:none;}
         var szA = [b32(0), b32(a.samples.length)];
         for (i = 0; i < a.samples.length; i++) szA.push(b32(a.samples[i].data.length));
         var stszA = fbox('stsz', 0, 0, szA);
-        var stblA = box('stbl', [stsdA, sttsA, ta.stsc, stszA, ta.stco]);
+        /* AAC 프라임(롤) 신호: ffmpeg 와 같이 roll 그룹을 하나 붙인다 */
+        var sgpdA = fbox('sgpd', 1, 0, [txt('roll'), b32(2), b32(1), b16(0xffff)]);
+        var sbgpA = fbox('sbgp', 0, 0, [txt('roll'), b32(1), b32(a.samples.length), b32(1)]);
+        var stblA = box('stbl', [stsdA, sttsA, ta.stsc, stszA, ta.stco, sgpdA, sbgpA]);
         var minfA = box('minf', [fbox('smhd', 0, 0, [b16(0), b16(0)]), dinf, stblA]);
         var mdiaA = box('mdia', [
           fbox('mdhd', 0, 0, [b32(0), b32(0), b32(a.timescale), b32(aDur), b16(0x55c4), b16(0)]),
@@ -2841,7 +3039,7 @@ body.selmode .row .thumb{display:none;}
         b32(0x00010000), b16(0x0100), b16(0), zeros(8),
         MATRIX_I, zeros(24), b32(a ? 3 : 2)
       ]);
-      var meta = box('meta', [
+      var meta = fbox('meta', 0, 0, [
         fbox('hdlr', 0, 0, [b32(0), txt('mdir'), txt('appl'), b32(0), b32(0), zeros(1)]),
         box('ilst', [boxB(T_TOO, [fbox('data', 0, 1, [b32(0), txt('field-log')])])])
       ]);
@@ -2850,7 +3048,7 @@ body.selmode .row .thumb{display:none;}
 
     /* 오프셋 계산: 크기가 같은 moov 를 한 번 더 만들어 기준 위치를 잡는다 */
     var probe = makeMoov(new Array(vc.length).fill(0), a ? new Array(ac.length).fill(0) : []);
-    var base = ftyp.length + probe.length + 8;
+    var base = ftyp.length + probe.length + free.length + 8;
     var vOff = [], aOff = [], off = base;
     for (i = 0; i < order.length; i++) {
       if (order[i].tr === 0) vOff.push(off); else aOff.push(off);
@@ -2867,8 +3065,8 @@ body.selmode .row .thumb{display:none;}
     var n = (off - base) + 8;
     var mdatHead = new Uint8Array([(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255, 109, 100, 97, 116]);
     return {
-      parts: [ftyp, moov, mdatHead].concat(data),
-      length: ftyp.length + moov.length + n
+      parts: [ftyp, moov, free, mdatHead].concat(data),
+      length: ftyp.length + moov.length + free.length + n
     };
   }
 
@@ -2938,7 +3136,7 @@ body.selmode .row .thumb{display:none;}
 
   /* 영상 하나 변환 (변환본은 IndexedDB vidfix: 키에 캐시) */
   function vidFixOne(e, vb, onPct){
-    return photoGet("vidfix2:"+e.id).then(function(cached){
+    return photoGet("vidfix3:"+e.id).then(function(cached){
       if(cached && typeof cached==="object" && cached.size){
         return blobBytes(cached).then(function(b){
           return { blob:cached, out:b, changed:true, cached:true, srcBytes:(vb&&vb.size)||0 };
@@ -2948,7 +3146,7 @@ body.selmode .row .thumb{display:none;}
         if(!res.changed) return res;
         return blobBytes(res.blob).then(function(b){
           res.out=b;
-          try{ photoPut("vidfix2:"+e.id, res.blob).catch(function(){}); photoDel("vidfix:"+e.id); }catch(err){}
+          try{ photoPut("vidfix3:"+e.id, res.blob).catch(function(){}); photoDel("vidfix:"+e.id); photoDel("vidfix2:"+e.id); }catch(err){}
           return res;
         });
       });

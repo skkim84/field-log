@@ -2948,7 +2948,7 @@ body.selmode .row .thumb{display:none;}
         if(!res.changed) return res;
         return blobBytes(res.blob).then(function(b){
           res.out=b;
-          try{ photoPut("vidfix2:"+e.id, res.blob).catch(function(){}); photoDel("vidfix:"+e.id).catch(function(){}); }catch(err){}
+          try{ photoPut("vidfix2:"+e.id, res.blob).catch(function(){}); photoDel("vidfix:"+e.id); }catch(err){}
           return res;
         });
       });

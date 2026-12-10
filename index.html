@@ -1231,7 +1231,7 @@ body.selmode .row .thumb{display:none;}
     if(!draft||draft.isNew) return;
     if(delBtn.dataset.armed!=="1"){ delBtn.dataset.armed="1"; delBtn.textContent="한 번 더 누르면 삭제됩니다"; return; }
     localStorage.removeItem(PREFIX+draft.id);
-    photoDel(draft.id); photoDel("raw:"+draft.id); photoDel("th:"+draft.id); photoDel("vid:"+draft.id);
+    photoDel(draft.id); photoDel("raw:"+draft.id); photoDel("th:"+draft.id); photoDel("vid:"+draft.id); photoDel("vidfix:"+draft.id);
     closeEditor(); lastQuotaAt=0; render(); toast("삭제했습니다");
   });
 
@@ -1403,7 +1403,7 @@ body.selmode .row .thumb{display:none;}
     if(!ids.length){ toast("먼저 기록을 골라 주세요"); return; }
     if(this.dataset.armed!=="1"){ this.dataset.armed="1"; this.textContent="한 번 더"; return; }
     this.dataset.armed=""; this.textContent="삭제";
-    ids.forEach(function(id){ localStorage.removeItem(PREFIX+id); photoDel(id); photoDel("raw:"+id); photoDel("th:"+id); photoDel("vid:"+id); });
+    ids.forEach(function(id){ localStorage.removeItem(PREFIX+id); photoDel(id); photoDel("raw:"+id); photoDel("th:"+id); photoDel("vid:"+id); photoDel("vidfix:"+id); });
     setSelMode(false); lastQuotaAt=0; toast(ids.length+"건을 지웠습니다");
   });
 
@@ -1752,7 +1752,7 @@ body.selmode .row .thumb{display:none;}
     var targets=allEntries().filter(function(e){ return e.folder===f.name; });
     targets.forEach(function(e){
       try{ localStorage.removeItem(PREFIX+e.id); }catch(err){}
-      photoDel(e.id); photoDel("raw:"+e.id); photoDel("th:"+e.id); photoDel("vid:"+e.id);
+      photoDel(e.id); photoDel("raw:"+e.id); photoDel("th:"+e.id); photoDel("vid:"+e.id); photoDel("vidfix:"+e.id);
     });
     writeJSON(FOLD_KEY, folders().filter(function(x){ return x.id!==f.id; }));
     if(curFolder===f.name){ curFolder=""; sessionSet(CUR_KEY,""); }
@@ -2051,17 +2051,770 @@ body.selmode .row .thumb{display:none;}
     return { blob:pptBlob, vids:vEmbeddedAll, posters:vPosterAll };
   }
 
+  /* ============================================================
+     영상 → 파워포인트 재생용 H.264 변환기
+     (WebCodecs VideoDecoder/VideoEncoder + 인라인 MP4 디먹서·먹서, 외부 라이브러리 없음)
+     ============================================================ */
+  var VIDFIX = (function (global) {
+  var MAX_SIDE = 1920, FPS = 30, V_TIMESCALE = 15360;
+  function VErr(code, msg) { this.name = 'VErr'; this.code = code; this.message = msg || code; }
+  VErr.prototype = Object.create(Error.prototype);
+
+  /* ---------- 바이트 ---------- */
+  function ru16(d, o) { return (d[o] << 8) | d[o + 1]; }
+  function ru32(d, o) { return ((d[o] << 24) >>> 0) + (d[o + 1] << 16) + (d[o + 2] << 8) + d[o + 3]; }
+  function ri32(d, o) { var v = ru32(d, o); return v > 0x7fffffff ? v - 0x100000000 : v; }
+  function ru64(d, o) { return ru32(d, o) * 4294967296 + ru32(d, o + 4); }
+  function f4(d, o) { return String.fromCharCode(d[o], d[o + 1], d[o + 2], d[o + 3]); }
+
+  function cat(list) {
+    var n = 0, i;
+    for (i = 0; i < list.length; i++) n += list[i].length;
+    var r = new Uint8Array(n), o = 0;
+    for (i = 0; i < list.length; i++) { r.set(list[i], o); o += list[i].length; }
+    return r;
+  }
+  function b16(v) { return new Uint8Array([(v >> 8) & 255, v & 255]); }
+  function b32(v) { return new Uint8Array([(v >>> 24) & 255, (v >>> 16) & 255, (v >>> 8) & 255, v & 255]); }
+  function zeros(n) { return new Uint8Array(n); }
+  function txt(s) {
+    if (typeof TextEncoder !== 'undefined') return new TextEncoder().encode(s);
+    var a = [], i; for (i = 0; i < s.length; i++) a.push(s.charCodeAt(i) & 255);
+    return new Uint8Array(a);
+  }
+  function box(t, parts) {
+    var body = cat(parts), r = new Uint8Array(8 + body.length);
+    var n = r.length;
+    r[0] = (n >>> 24) & 255; r[1] = (n >>> 16) & 255; r[2] = (n >>> 8) & 255; r[3] = n & 255;
+    r.set(txt(t), 4); r.set(body, 8); return r;
+  }
+  function fbox(t, ver, flags, parts) {
+    return box(t, [new Uint8Array([ver, (flags >>> 16) & 255, (flags >>> 8) & 255, flags & 255])].concat(parts));
+  }
+  var MATRIX_I = cat([b32(0x00010000), b32(0), b32(0), b32(0), b32(0x00010000), b32(0), b32(0), b32(0), b32(0x40000000)]);
+
+  /* ---------- MP4 박스 ---------- */
+  function boxes(d, s, e) {
+    var r = [], p = s;
+    while (p + 8 <= e) {
+      var sz = ru32(d, p), t = f4(d, p + 4), h = 8;
+      if (sz === 1) { if (p + 16 > e) break; sz = ru64(d, p + 8); h = 16; }
+      else if (sz === 0) sz = e - p;
+      if (sz < h || p + sz > e) break;
+      r.push({ t: t, p: p, s: sz, h: h });
+      p += sz;
+    }
+    return r;
+  }
+  function sub(d, b) { return boxes(d, b.p + b.h, b.p + b.s); }
+  function pick(list, t) { for (var i = 0; i < list.length; i++) if (list[i].t === t) return list[i]; return null; }
+  function body(b) { return b.p + b.h; }
+
+  /* ---------- SPS 에서 8비트 여부 ---------- */
+  function rbsp(d, off, len) {
+    var out = new Uint8Array(len), n = 0, z = 0, i;
+    for (i = off; i < off + len; i++) {
+      var v = d[i];
+      if (z >= 2 && v === 3) { z = 0; continue; }
+      out[n++] = v;
+      z = v === 0 ? z + 1 : 0;
+    }
+    return out.subarray(0, n);
+  }
+  function BitR(d) { this.d = d; this.p = 0; this.b = 0; }
+  BitR.prototype.bit = function () {
+    var v = (this.d[this.p] >> (7 - this.b)) & 1;
+    this.b++; if (this.b === 8) { this.b = 0; this.p++; }
+    return v;
+  };
+  BitR.prototype.u = function (n) { var v = 0; while (n-- > 0) v = v * 2 + this.bit(); return v; };
+  BitR.prototype.ue = function () {
+    var z = 0;
+    while (this.p < this.d.length && this.bit() === 0) z++;
+    if (z === 0) return 0;
+    return (Math.pow(2, z) - 1) + this.u(z);
+  };
+  function avcBitDepth(d, avcC) {
+    try {
+      var p = body(avcC);
+      var nSps = d[p + 5] & 31;
+      if (!nSps) return 8;
+      var len = ru16(d, p + 6);
+      var nal = rbsp(d, p + 8, len);
+      var b = new BitR(nal.subarray(1));
+      var prof = b.u(8);
+      b.u(8); b.u(8);
+      b.ue();
+      if ([100, 110, 122, 244, 44, 83, 86, 118, 128, 138, 139, 134, 135].indexOf(prof) < 0) return 8;
+      var chroma = b.ue();
+      if (chroma === 3) b.u(1);
+      var bd = b.ue();
+      return 8 + (bd || 0);
+    } catch (e) { return 8; }
+  }
+
+  /* ---------- 트랙 파싱 ---------- */
+  function parseStsd(d, stsd) {
+    var p = body(stsd) + 8;
+    if (p + 8 > stsd.p + stsd.s) return null;
+    var sz = ru32(d, p), type = f4(d, p + 4);
+    var e = { type: type, p: p, size: sz };
+    if (type === 'avc1' || type === 'avc3' || type === 'hvc1' || type === 'hev1' || type === 'encv') {
+      e.width = ru16(d, p + 32); e.height = ru16(d, p + 34);
+      var k = boxes(d, p + 86, p + sz);
+      e.avcC = pick(k, 'avcC'); e.hvcC = pick(k, 'hvcC');
+    } else if (type === 'mp4a') {
+      e.channels = ru16(d, p + 24); e.sampleRate = ru32(d, p + 32) >>> 16;
+      var k2 = boxes(d, p + 36, p + sz);
+      e.esds = pick(k2, 'esds');
+    }
+    return e;
+  }
+
+  function sampleTable(d, sk) {
+    var stts = pick(sk, 'stts'), ctts = pick(sk, 'ctts'), stss = pick(sk, 'stss'),
+      stsz = pick(sk, 'stsz'), stz2 = pick(sk, 'stz2'), stsc = pick(sk, 'stsc'),
+      stco = pick(sk, 'stco'), co64 = pick(sk, 'co64');
+    if (!stts || (!stsz && !stz2) || !stsc || (!stco && !co64)) return null;
+    var i, j, q, n;
+
+    var sizes = [];
+    if (stsz) {
+      q = body(stsz);
+      var fixed = ru32(d, q + 4), cnt = ru32(d, q + 8);
+      q += 12;
+      for (i = 0; i < cnt; i++) sizes.push(fixed || ru32(d, q + i * 4));
+    } else {
+      q = body(stz2);
+      var fs = d[q + 7], cnt2 = ru32(d, q + 8);
+      q += 12;
+      for (i = 0; i < cnt2; i++) {
+        if (fs === 4) sizes.push((d[q + (i >> 1)] >> (i % 2 ? 0 : 4)) & 15);
+        else if (fs === 8) sizes.push(d[q + i]);
+        else sizes.push(ru16(d, q + i * 2));
+      }
+    }
+    if (!sizes.length) return null;
+
+    var chunks = [];
+    if (stco) {
+      q = body(stco); n = ru32(d, q + 4); q += 8;
+      for (i = 0; i < n; i++) chunks.push(ru32(d, q + i * 4));
+    } else {
+      q = body(co64); n = ru32(d, q + 4); q += 8;
+      for (i = 0; i < n; i++) chunks.push(ru64(d, q + i * 8));
+    }
+
+    q = body(stsc); n = ru32(d, q + 4); q += 8;
+    var runs = [];
+    for (i = 0; i < n; i++) runs.push({ first: ru32(d, q + i * 12), per: ru32(d, q + i * 12 + 4) });
+
+    var offs = [], si = 0, ci, k;
+    for (ci = 0; ci < chunks.length && si < sizes.length; ci++) {
+      var per = 1;
+      for (k = 0; k < runs.length; k++) if (runs[k].first <= ci + 1) per = runs[k].per;
+      var off = chunks[ci];
+      for (k = 0; k < per && si < sizes.length; k++) { offs.push(off); off += sizes[si]; si++; }
+    }
+    if (offs.length < sizes.length) return null;
+
+    var dts = [], t = 0, entries = [], allSame = true, firstDelta = -1;
+    q = body(stts); n = ru32(d, q + 4); q += 8;
+    for (i = 0; i < n; i++) {
+      var cnt3 = ru32(d, q + i * 8), delta = ru32(d, q + i * 8 + 4);
+      entries.push([cnt3, delta]);
+      if (firstDelta < 0) firstDelta = delta;
+      else if (delta !== firstDelta) allSame = false;
+      for (j = 0; j < cnt3; j++) { dts.push(t); t += delta; }
+    }
+    var totalTicks = t;
+
+    var cts = dts.slice();
+    if (ctts) {
+      q = body(ctts); var ver = d[q]; n = ru32(d, q + 4); q += 8;
+      var idx = 0;
+      for (i = 0; i < n; i++) {
+        var c4 = ru32(d, q + i * 8), o4 = ri32(d, q + i * 8 + 4);
+        if (ver === 0 && o4 < 0) o4 = 0;
+        for (j = 0; j < c4 && idx < cts.length; j++) { cts[idx] = dts[idx] + o4; idx++; }
+      }
+    }
+
+    var isSync = [];
+    for (i = 0; i < sizes.length; i++) isSync.push(false);
+    if (stss) {
+      q = body(stss); n = ru32(d, q + 4); q += 8;
+      for (i = 0; i < n; i++) { var s1 = ru32(d, q + i * 4) - 1; if (s1 >= 0 && s1 < isSync.length) isSync[s1] = true; }
+    } else {
+      for (i = 0; i < sizes.length; i++) isSync[i] = true;
+    }
+
+    var samples = [], maxEnd = 0;
+    for (i = 0; i < sizes.length; i++) {
+      var nd = i + 1 < sizes.length ? Math.max(0, dts[i + 1] - dts[i]) : (entries.length ? entries[entries.length - 1][1] : 0);
+      samples.push({ off: offs[i], size: sizes[i], dts: dts[i], cts: cts[i], dur: nd, sync: isSync[i] });
+      maxEnd = Math.max(maxEnd, cts[i] + nd);
+    }
+    return { samples: samples, totalTicks: totalTicks, cfr: allSame && entries.length <= 2, entries: entries, durTicks: (totalTicks || maxEnd) };
+  }
+
+  function parseTrack(d, trak) {
+    var tk = sub(d, trak);
+    var tkhd = pick(tk, 'tkhd'); if (!tkhd) return null;
+    var tp = body(tkhd), tv = d[tp], tb = tp + 4;
+    var trackId = ru32(d, tb + (tv === 1 ? 16 : 8));
+    var mo = tb + (tv === 1 ? 48 : 36);
+    var matrix = [], i;
+    for (i = 0; i < 9; i++) matrix.push(ri32(d, mo + i * 4));
+    var mdia = pick(tk, 'mdia'); if (!mdia) return null;
+    var mk = sub(d, mdia), mdhd = pick(mk, 'mdhd'), hdlr = pick(mk, 'hdlr'), minf = pick(mk, 'minf');
+    if (!mdhd || !hdlr || !minf) return null;
+    var mp = body(mdhd), mv = d[mp], mb = mp + 4;
+    var timescale = ru32(d, mb + (mv === 1 ? 16 : 8));
+    var duration = (mv === 1 ? ru64(d, mb + 20) : ru32(d, mb + 12));
+    var handler = f4(d, body(hdlr) + 8);
+    var stbl = pick(sub(d, minf), 'stbl'); if (!stbl) return null;
+    var sk = sub(d, stbl), stsd = pick(sk, 'stsd'); if (!stsd) return null;
+    var entry = parseStsd(d, stsd);
+    if (!entry) return null;
+    var tbl = sampleTable(d, sk);
+    if (!tbl) return null;
+    return {
+      id: trackId, kind: handler === 'vide' ? 'video' : (handler === 'soun' ? 'audio' : handler),
+      timescale: timescale, duration: duration, matrix: matrix, entry: entry,
+      samples: tbl.samples, cfr: tbl.cfr, stts: tbl.entries, durTicks: tbl.durTicks
+    };
+  }
+
+  function parseMp4(d) {
+    var top = boxes(d, 0, d.length);
+    var moov = pick(top, 'moov');
+    if (!moov) throw new VErr('bad-mp4');
+    var out = { tracks: [], moovFirst: top.length > 0 && top[0].t === 'moov' };
+    var mk = sub(d, moov), mvhd = pick(mk, 'mvhd');
+    out.movieTimescale = 1000;
+    if (mvhd) {
+      var p = body(mvhd) + 4;
+      out.movieTimescale = d[body(mvhd)] === 1 ? ru32(d, p + 16) : ru32(d, p + 8);
+    }
+    for (var i = 0; i < mk.length; i++) {
+      if (mk[i].t === 'trak') {
+        var tr = parseTrack(d, mk[i]);
+        if (tr) out.tracks.push(tr);
+      }
+    }
+    out.video = null; out.audio = null;
+    for (i = 0; i < out.tracks.length; i++) {
+      if (!out.video && out.tracks[i].kind === 'video') out.video = out.tracks[i];
+      if (!out.audio && out.tracks[i].kind === 'audio') out.audio = out.tracks[i];
+    }
+    return out;
+  }
+
+  /* ---------- 회전/뒤집기 행렬 ---------- */
+  function rnd1(v) {
+    if (Math.abs(v) < 0.001) return 0;
+    if (Math.abs(Math.abs(v) - 1) < 0.001) return v > 0 ? 1 : -1;
+    return v;
+  }
+  function xform(m, W, H) {
+    var a = m[0] / 65536, b = m[1] / 65536, c = m[3] / 65536, d = m[4] / 65536;
+    var sc = Math.sqrt(a * a + b * b);
+    if (!isFinite(sc) || sc <= 0) { a = 1; b = 0; c = 0; d = 1; }
+    else { a /= sc; b /= sc; c /= sc; d /= sc; }
+    a = rnd1(a); b = rnd1(b); c = rnd1(c); d = rnd1(d);
+    var pts = [[0, 0], [W, 0], [0, H], [W, H]], us = [], vs = [], i;
+    for (i = 0; i < 4; i++) {
+      us.push(a * pts[i][0] + c * pts[i][1]);
+      vs.push(b * pts[i][0] + d * pts[i][1]);
+    }
+    var minU = Math.min.apply(null, us), maxU = Math.max.apply(null, us);
+    var minV = Math.min.apply(null, vs), maxV = Math.max.apply(null, vs);
+    return {
+      a: a, b: b, c: c, d: d, e: -minU, f: -minV,
+      outW: Math.round(maxU - minU), outH: Math.round(maxV - minV),
+      identity: (a === 1 && b === 0 && c === 0 && d === 1)
+    };
+  }
+
+  /* ---------- 코덱 문자열 ---------- */
+  function hex2(v) { return ('0' + (v & 255).toString(16)).slice(-2); }
+  function rev32(v) {
+    var r = 0;
+    for (var i = 0; i < 32; i++) r = (r * 2) + ((v >>> i) & 1);
+    return r >>> 0;
+  }
+  function avcCodec(d, avcC) {
+    var p = body(avcC);
+    return 'avc1.' + hex2(d[p + 1]) + hex2(d[p + 2]) + hex2(d[p + 3]);
+  }
+  function hevcCodec(d, hvcC) {
+    var p = body(hvcC);
+    var b1 = d[p + 1];
+    var space = (b1 >> 6) & 3, tier = (b1 >> 5) & 1, prof = b1 & 31;
+    var compat = ru32(d, p + 2);
+    var level = d[p + 12];
+    var cons = [];
+    for (var i = 0; i < 6; i++) cons.push(d[p + 6 + i]);
+    while (cons.length && cons[cons.length - 1] === 0) cons.pop();
+    var cs = 'hvc1.' + (space ? 'ABC'.charAt(space - 1) : '') + prof + '.'
+      + rev32(compat).toString(16).toUpperCase().replace(/^0+/, '')
+      + '.' + (tier ? 'H' : 'L') + level;
+    if (cons.length) cs += '.' + cons.map(function (v) { return ('0' + v.toString(16).toUpperCase()).slice(-2); }).join('.');
+    return cs;
+  }
+  function hevcBitDepth(d, hvcC) {
+    var p = body(hvcC);
+    return 8 + ((d[p + 16] & 7) || 0);
+  }
+
+  function decodeCfg(v, d) {
+    var e = v.entry, desc, codec, alts = [];
+    if (e.avcC) {
+      codec = avcCodec(d, e.avcC);
+      desc = d.subarray(body(e.avcC), e.avcC.p + e.avcC.s);
+      alts.push({ codec: codec, description: desc });
+    } else if (e.hvcC) {
+      codec = hevcCodec(d, e.hvcC);
+      desc = d.subarray(body(e.hvcC), e.hvcC.p + e.hvcC.s);
+      alts.push({ codec: codec, description: desc });
+      alts.push({ codec: codec.replace(/^hvc1\./, 'hev1.'), description: desc });
+    } else {
+      throw new VErr('codec', e.type);
+    }
+    return {
+      base: {
+        codec: alts[0].codec, description: alts[0].description,
+        codedWidth: e.width || 0, codedHeight: e.height || 0
+      },
+      alts: alts
+    };
+  }
+
+  function cfgSupported(cfg) {
+    if (!(global.VideoDecoder && global.VideoDecoder.isConfigSupported)) return Promise.resolve(false);
+    return global.VideoDecoder.isConfigSupported(cfg).then(function (r) { return !!(r && r.supported); }, function () { return false; });
+  }
+
+  /* ---------- 유틸 ---------- */
+  function tick(ms) { return new Promise(function (r) { setTimeout(r, ms || 0); }); }
+  function Queue() { this.items = []; this.waiters = []; }
+  Queue.prototype.push = function (x) {
+    var w = this.waiters.shift();
+    if (w) w(x); else this.items.push(x);
+  };
+  Queue.prototype.take = function () {
+    if (this.items.length) return Promise.resolve(this.items.shift());
+    var self = this; return new Promise(function (r) { self.waiters.push(r); });
+  };
+  Queue.prototype.size = function () { return this.items.length; };
+
+  /* ---------- 변환 판단 ---------- */
+  function needsFix(d, info) {
+    var v = info.video, a = info.audio, e = v.entry;
+    if (!e.avcC) return 'codec';                       /* h264 만 그대로 통과 가능 */
+    if (e.type !== 'avc1' && e.type !== 'avc3') return 'codec';
+    if (avcBitDepth(d, e.avcC) > 8) return 'bitdepth';
+    var xf = xform(v.matrix, e.width, e.height);
+    if (!xf.identity) return 'rotation';
+    if (!v.cfr) return 'vfr';
+    if (a && !(a.entry.type === 'mp4a' && a.entry.esds)) return 'audio';
+    return '';
+  }
+
+  function convert(blob, opt) {
+    opt = opt || {};
+    var onP = opt.onProgress || function () { };
+    return blob.arrayBuffer().then(function (ab) {
+      var d = new Uint8Array(ab);
+      var info = parseMp4(d);
+      if (!info.video) throw new VErr('no-video');
+      if (!(global.VideoDecoder && global.VideoEncoder)) throw new VErr('no-webcodecs');
+      var why = needsFix(d, info);
+      if (!why) {
+        return {
+          changed: false, blob: blob, reason: 'ok',
+          w: info.video.entry.width, h: info.video.entry.height,
+          dur: info.video.durTicks / info.video.timescale
+        };
+      }
+      return transcode(d, info, onP).then(function (res) { res.reason = why; return res; });
+    });
+  }
+
+  /* ---------- 변환 실행 ---------- */
+  function transcode(d, info, onP) {
+    var v = info.video, e = v.entry;
+    var cfgInfo;
+    try { cfgInfo = decodeCfg(v, d); } catch (err) { return Promise.reject(err); }
+
+    var W = e.width || 0, H = e.height || 0;
+    if (!W || !H) return Promise.reject(new VErr('size'));
+    var xf = xform(v.matrix, W, H);
+    var sc = Math.min(1, MAX_SIDE / Math.max(xf.outW, xf.outH));
+    var outW = Math.max(2, Math.round(xf.outW * sc)), outH = Math.max(2, Math.round(xf.outH * sc));
+    outW -= outW % 2; outH -= outH % 2;
+    var sx = outW / xf.outW, sy = outH / xf.outH;
+    /* 출력 비트레이트: 원본보다 커지지 않게 (원본 총 비트레이트 × 0.88 − 오디오 몫) */
+    var origBytes = d.length;
+    var dur = v.durTicks / v.timescale;
+    if (!(dur > 0)) return Promise.reject(new VErr('duration'));
+    var origBr = Math.round(origBytes * 8 / dur);
+    var aBr = 0;
+    if (info.audio) {
+      var ab = 0;
+      for (var q1 = 0; q1 < info.audio.samples.length; q1++) ab += info.audio.samples[q1].size;
+      aBr = Math.round(ab * 8 / dur);
+    }
+    var qualityCap = Math.min(6000000, Math.max(800000, Math.round(outW * outH * FPS * 0.09)));
+    var target = Math.min(qualityCap, Math.round(origBr * 0.88) - aBr);
+    if (!(target > 150000)) target = Math.max(120000, Math.round(origBr * 0.7) - aBr);
+    if (!(target > 100000)) target = 100000;
+
+    var decCfg = cfgInfo.base;
+    function attempt(br) {
+      return cfgSupported(decCfg).then(function (ok) {
+        if (ok) return null;
+        var found = false;
+        var chain = Promise.resolve();
+        for (var i = 1; i < cfgInfo.alts.length; i++) {
+          (function (alt) {
+            chain = chain.then(function () {
+              if (found) return;
+              var c = { codec: alt.codec, description: alt.description, codedWidth: cfgInfo.base.codedWidth, codedHeight: cfgInfo.base.codedHeight };
+              return cfgSupported(c).then(function (s2) {
+                if (s2) { decCfg = c; found = true; }
+              });
+            });
+          })(cfgInfo.alts[i]);
+        }
+        return chain.then(function () { if (!found) throw new VErr('dec-unsupported', cfgInfo.base.codec); });
+      }).then(function () {
+        return runPipeline(d, info, v, xf, W, H, outW, outH, sx, sy, decCfg, br, onP);
+      });
+    }
+
+    return attempt(target).then(function (res) {
+      res.srcBytes = origBytes;
+      if (res.bytes <= origBytes) { res.fit = true; return res; }
+      /* 한 번만 더 낮춰 재시도 */
+      var br2 = Math.max(150000, Math.round(target * 0.5));
+      return attempt(br2).then(function (res2) {
+        res2.srcBytes = origBytes;
+        var best = res2.bytes < res.bytes ? res2 : res;
+        best.fit = best.bytes <= origBytes;
+        best.tried = [target, br2];
+        return best;
+      }, function () {
+        res.fit = false; return res;
+      });
+    });
+  }
+
+  function drainEnc(enc) {
+    if (enc.encodeQueueSize <= 4) return Promise.resolve();
+    return new Promise(function (r) {
+      var t = setInterval(function () {
+        if (enc.encodeQueueSize <= 4) { clearInterval(t); r(); }
+      }, 4);
+    });
+  }
+
+  function runPipeline(d, info, v, xf, W, H, outW, outH, sx, sy, decCfg, bitrate, onP) {
+    return new Promise(function (resolve, reject) {
+      var cv = document.createElement('canvas');
+      cv.width = outW; cv.height = outH;
+      var ctx = cv.getContext('2d', { alpha: false });
+      if (!ctx) return reject(new VErr('no-canvas'));
+
+      var useCfg = {
+        codec: 'avc1.640028', width: outW, height: outH, bitrate: bitrate,
+        framerate: FPS, latencyMode: 'quality', bitrateMode: 'constant', avc: { format: 'avc' }
+      };
+      var chunks = [], avcC = null, encErr = null, closed = false;
+      var enc;
+      try {
+        enc = new global.VideoEncoder({
+          output: function (chunk, meta) {
+            if (meta && meta.decoderConfig && meta.decoderConfig.description && !avcC) {
+              avcC = new Uint8Array(meta.decoderConfig.description);
+            }
+            var u = new Uint8Array(chunk.byteLength);
+            chunk.copyTo(u);
+            chunks.push({ data: u, key: chunk.type === 'key' });
+          },
+          error: function (err) { encErr = err; }
+        });
+        enc.configure(useCfg);
+      } catch (err) { return reject(new VErr('enc-init', String(err && err.message || err))); }
+
+      var q = new Queue(), decErr = null, dec;
+      try {
+        dec = new global.VideoDecoder({
+          output: function (f) { q.push(f); },
+          error: function (err) { decErr = err; q.push(null); }
+        });
+        dec.configure(decCfg);
+      } catch (err) { return reject(new VErr('dec-init', String(err && err.message || err))); }
+
+      var totalUs = v.durTicks / v.timescale * 1000000;
+      if (!(totalUs > 0)) totalUs = 1000;
+      var nMax = Math.ceil(totalUs * FPS / 1000000) + 3;
+      var totalN = Math.max(1, Math.round(totalUs * FPS / 1000000));
+      function tOf(n) { return Math.round(n * 1000000 / FPS); }
+
+      var needDraw = true, lastPct = 0;
+      function rep(p) { if (p > lastPct) { lastPct = p; onP(p); } }
+      function emitAt(n) {
+        if (needDraw) {
+          ctx.setTransform(sx * xf.a, sy * xf.b, sx * xf.c, sy * xf.d, sx * xf.e, sy * xf.f);
+          ctx.drawImage(current, 0, 0, current.displayWidth || W, current.displayHeight || H);
+          needDraw = false;
+        }
+        var vf = new global.VideoFrame(cv, { timestamp: tOf(n), duration: Math.round(1000000 / FPS) });
+        enc.encode(vf, { keyFrame: (n % (FPS * 2)) === 0 });
+        vf.close();
+        return drainEnc(enc);
+      }
+
+      var current = null;
+
+      async function consume() {
+        var n = 0;
+        for (;;) {
+          var f = await q.take();
+          if (f === null) break;                       /* 디코딩 끝 */
+          if (!current) { current = f; needDraw = true; continue; }
+          while (tOf(n) < f.timestamp && tOf(n) < totalUs && n < nMax) {
+            await emitAt(n); n++;
+            if (n % 15 === 0) rep(Math.min(99, 12 + Math.round(n / totalN * 87)));
+          }
+          if (current !== f) { try { current.close(); } catch (e1) { } }
+          current = f; needDraw = true;
+          if (n >= nMax) { try { f.close(); } catch (e2) { } break; }
+        }
+        while (current && tOf(n) < totalUs && n < nMax) {
+          await emitAt(n); n++;
+          if (n % 15 === 0) rep(Math.min(99, 12 + Math.round(n / totalN * 87)));
+        }
+        if (current) { try { current.close(); } catch (e3) { } current = null; }
+      }
+
+      async function feed() {
+        for (var i = 0; i < v.samples.length; i++) {
+          if (decErr || encErr) throw (decErr || encErr);
+          var s = v.samples[i];
+          dec.decode(new global.EncodedVideoChunk({
+            type: s.sync ? 'key' : 'delta',
+            timestamp: Math.round(s.cts / v.timescale * 1000000),
+            duration: Math.round(s.dur / v.timescale * 1000000),
+            data: d.subarray(s.off, s.off + s.size)
+          }));
+          if (i % 30 === 0) rep(Math.min(12, Math.round(i / v.samples.length * 10) + 2));
+          if (dec.decodeQueueSize > 12 || q.size() > 6) await tick(2);
+        }
+      }
+
+      rep(1);
+      (async function () {
+        try {
+          var feedP = feed().then(function () { return dec.flush(); }).then(function () {
+            q.push(null);
+          }, function (err) { q.push(null); throw err; });
+          await Promise.all([feedP, consume()]);
+          if (encErr) throw encErr;
+          await enc.flush();
+          if (decErr) throw decErr;
+          if (!chunks.length) throw new VErr('no-frames');
+          if (!avcC) throw new VErr('no-avcc');
+          var audio = null;
+          try { audio = audioTrack(d, info.audio); } catch (e4) { audio = null; }
+          var mp4 = mux({ w: outW, h: outH, avcC: avcC, chunks: chunks, audio: audio });
+          var outBlob = new Blob(mp4.parts, { type: 'video/mp4' });
+          onP(100);
+          resolve({
+            changed: true, blob: outBlob, w: outW, h: outH,
+            dur: totalUs / 1000000, bytes: mp4.length, audio: !!audio, bitrate: bitrate
+          });
+        } catch (err) {
+          reject(err instanceof VErr ? err : new VErr('transcode', String(err && err.message || err)));
+        } finally {
+          closed = true;
+          try { dec.close(); } catch (e5) { }
+          try { enc.close(); } catch (e6) { }
+        }
+      })();
+    });
+  }
+
+  /* ---------- 오디오 트랙 (AAC 원본 그대로 복사) ---------- */
+  function audioTrack(d, a) {
+    if (!a) return null;
+    if (!(a.entry.type === 'mp4a' && a.entry.esds)) return null;
+    var esds = d.subarray(body(a.entry.esds) + 4, a.entry.esds.p + a.entry.esds.s);
+    var samples = [], i;
+    for (i = 0; i < a.samples.length; i++) {
+      var s = a.samples[i];
+      if (!s.size) continue;
+      samples.push({ data: d.subarray(s.off, s.off + s.size) });
+    }
+    if (!samples.length) return null;
+    var entries = [], j;
+    for (j = 0; j < a.stts.length; j++) {
+      if (a.stts[j][0] > 0) {
+        if (entries.length && entries[entries.length - 1][1] === a.stts[j][1]) entries[entries.length - 1][0] += a.stts[j][0];
+        else entries.push([a.stts[j][0], a.stts[j][1]]);
+      }
+    }
+    return {
+      timescale: a.timescale, samples: samples, stts: entries,
+      channels: a.entry.channels || 2, sampleRate: a.entry.sampleRate || 48000,
+      durTicks: a.durTicks, esds: esds
+    };
+  }
+
+  /* ---------- MP4 먹서 (moov 먼저 = faststart) ---------- */
+  function mux(o) {
+    var vt = V_TIMESCALE;
+    var vSamples = o.chunks, nV = vSamples.length;
+    var vTick = Math.round(vt / FPS);
+    var vDur = nV * vTick;
+    var ftyp = box('ftyp', [txt('isom'), b32(512), txt('isom'), txt('iso2'), txt('avc1'), txt('mp41')]);
+    var a = o.audio, i;
+
+    var vBytes = [], aBytes = [];
+    for (i = 0; i < nV; i++) vBytes.push(vSamples[i].data);
+    if (a) for (i = 0; i < a.samples.length; i++) aBytes.push(a.samples[i].data);
+
+    var movieTs = 1000;
+    var aDurMs = a ? Math.round(a.durTicks / a.timescale * 1000) : 0;
+    var vDurMs = Math.round(vDur / vt * 1000);
+    var movieDur = Math.max(vDurMs, aDurMs);
+
+    var dref = fbox('dref', 0, 0, [b32(1), fbox('url ', 0, 1, [])]);
+    var dinf = box('dinf', [dref]);
+
+    function makeMoov(vOffsets, aOffsets) {
+      var stsdV = fbox('stsd', 0, 0, [b32(1), box('avc1', [
+        zeros(6), b16(1), b16(0), b16(0), zeros(12),
+        b16(o.w), b16(o.h), b32(0x00480000), b32(0x00480000), b32(0), b16(1),
+        zeros(32), b16(0x0018), b16(0xffff),
+        box('avcC', [o.avcC])
+      ])]);
+      var sttsV = fbox('stts', 0, 0, [b32(1), b32(nV), b32(vTick)]);
+      var stscV = fbox('stsc', 0, 0, [b32(1), b32(1), b32(1), b32(1)]);
+      var szParts = [b32(0), b32(nV)];
+      for (i = 0; i < nV; i++) szParts.push(b32(vSamples[i].data.length));
+      var stszV = fbox('stsz', 0, 0, szParts);
+      var coParts = [b32(nV)];
+      for (i = 0; i < nV; i++) coParts.push(b32(vOffsets[i]));
+      var stcoV = fbox('stco', 0, 0, coParts);
+      var keys = [], kc = 0;
+      for (i = 0; i < nV; i++) if (vSamples[i].key) { keys.push(b32(i + 1)); kc++; }
+      var stssV = kc ? fbox('stss', 0, 0, [b32(kc)].concat(keys)) : null;
+      var stblV = box('stbl', [stsdV, sttsV, stscV, stszV, stcoV].concat(stssV ? [stssV] : []));
+      var minfV = box('minf', [fbox('vmhd', 0, 1, [b16(0), zeros(6)]), dinf, stblV]);
+      var mdiaV = box('mdia', [
+        fbox('mdhd', 0, 0, [b32(0), b32(0), b32(vt), b32(vDur), b16(0x55c4), b16(0)]),
+        fbox('hdlr', 0, 0, [b32(0), txt('vide'), zeros(12), txt('VideoHandler\0')]),
+        minfV
+      ]);
+      var tkhdV = fbox('tkhd', 0, 3, [
+        b32(0), b32(0), b32(1), b32(0), b32(movieDur),
+        zeros(8), b16(0), b16(0), b16(0), b16(0),
+        MATRIX_I, b32(o.w << 16), b32(o.h << 16)
+      ]);
+      var traks = [box('trak', [tkhdV, mdiaV])];
+
+      if (a) {
+        var stsdA = fbox('stsd', 0, 0, [b32(1), box('mp4a', [
+          zeros(6), b16(1), b16(0), b16(0), b32(0),
+          b16(a.channels), b16(16), b16(0), b16(0),
+          b32((a.sampleRate & 0xffff) << 16),
+          box('esds', [a.esds])
+        ])]);
+        var sttsParts = [b32(a.stts.length)], aDur = 0;
+        for (i = 0; i < a.stts.length; i++) { sttsParts.push(b32(a.stts[i][0]), b32(a.stts[i][1])); aDur += a.stts[i][0] * a.stts[i][1]; }
+        var sttsA = fbox('stts', 0, 0, sttsParts);
+        var stscA = fbox('stsc', 0, 0, [b32(1), b32(1), b32(1), b32(1)]);
+        var szA = [b32(0), b32(a.samples.length)];
+        for (i = 0; i < a.samples.length; i++) szA.push(b32(a.samples[i].data.length));
+        var stszA = fbox('stsz', 0, 0, szA);
+        var coA = [b32(a.samples.length)];
+        for (i = 0; i < a.samples.length; i++) coA.push(b32(aOffsets[i]));
+        var stcoA = fbox('stco', 0, 0, coA);
+        var stblA = box('stbl', [stsdA, sttsA, stscA, stszA, stcoA]);
+        var minfA = box('minf', [fbox('smhd', 0, 0, [b16(0), b16(0)]), dinf, stblA]);
+        var mdiaA = box('mdia', [
+          fbox('mdhd', 0, 0, [b32(0), b32(0), b32(a.timescale), b32(aDur), b16(0x55c4), b16(0)]),
+          fbox('hdlr', 0, 0, [b32(0), txt('soun'), zeros(12), txt('SoundHandler\0')]),
+          minfA
+        ]);
+        var tkhdA = fbox('tkhd', 0, 3, [
+          b32(0), b32(0), b32(2), b32(0), b32(movieDur),
+          zeros(8), b16(0), b16(0), b16(0x0100), b16(0),
+          MATRIX_I, b32(0), b32(0)
+        ]);
+        traks.push(box('trak', [tkhdA, mdiaA]));
+      }
+
+      var mvhd = fbox('mvhd', 0, 0, [
+        b32(0), b32(0), b32(movieTs), b32(movieDur),
+        b32(0x00010000), b16(0x0100), b16(0), zeros(8),
+        MATRIX_I, zeros(24), b32(a ? 3 : 2)
+      ]);
+      return box('moov', [mvhd].concat(traks));
+    }
+
+    var probe = makeMoov(new Array(nV).fill(0), a ? new Array(a.samples.length).fill(0) : []);
+    var base = ftyp.length + probe.length + 8;
+    var vOff = [], off = base;
+    for (i = 0; i < nV; i++) { vOff.push(off); off += vSamples[i].data.length; }
+    var aOff = [];
+    if (a) for (i = 0; i < a.samples.length; i++) { aOff.push(off); off += a.samples[i].data.length; }
+    var moov = makeMoov(vOff, aOff);
+    if (moov.length !== probe.length) moov = makeMoov(vOff, aOff);
+    var bodyLen = 0;
+    for (i = 0; i < vBytes.length; i++) bodyLen += vBytes[i].length;
+    for (i = 0; i < aBytes.length; i++) bodyLen += aBytes[i].length;
+    var n = bodyLen + 8;
+    var mdatHead = new Uint8Array([(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255, 109, 100, 97, 116]);
+    return {
+      parts: [ftyp, moov, mdatHead].concat(vBytes, aBytes),
+      length: ftyp.length + moov.length + 8 + bodyLen
+    };
+  }
+
+  var API = {
+    convert: convert,
+    probeBytes: function (d) { return parseMp4(d); },
+    xform: xform,
+    hevcCodec: hevcCodec,
+    avcCodec: avcCodec,
+    hevcBitDepth: hevcBitDepth,
+    avcBitDepth: avcBitDepth,
+    needsFix: needsFix
+  };
+  return API;
+  })(window);
+
+
+
   /* 동영상 항목: 포스터(첫 프레임) + mp4 원본 바이트 → PPTX에서 재생되는 영상으로 삽입 */
+  var vfixReady = {};          /* 이번 내보내기에서 변환해 둔 영상 바이트 */
+  var vfixPass = {};           /* 변환이 필요 없어 원본 그대로 넣어도 되는 영상 */
   function videoPptxItem(e){
     var pPoster = e.thumb ? Promise.resolve(e.thumb) : photoGet("th:"+e.id);
     return Promise.all([pPoster, photoGet("vid:"+e.id)]).then(function(pair){
       var poster=pair[0]||"", vb=pair[1];
-      var canEmbed = !!vb && (typeof vb==="object") && /mp4|m4v/i.test(String(vb.type||""));
+      var prep = vfixReady[e.id];
+      var pass = vfixPass[e.id];
+      var pBytes = prep ? Promise.resolve(prep.bytes)
+                        : (pass && vb && typeof vb==="object" && /mp4|m4v/i.test(String(vb.type||"")) ? blobBytes(vb) : Promise.resolve(null));
       var pDim = poster ? imgDim(poster) : Promise.resolve({ w:1280, h:720 });
-      var pBytes = canEmbed ? blobBytes(vb) : Promise.resolve(null);
       return Promise.all([pDim, pBytes]).then(function(q){
         var dim=q[0], vbytes=q[1];
-        var useVid = !!(canEmbed && vbytes && vbytes.length && poster);
+        var useVid = !!(vbytes && vbytes.length && poster);
         var imgBytes=null;
         if(poster){ try{ imgBytes=dataUrlBytes(poster); }catch(err){ imgBytes=null; } }
         return {
@@ -2078,47 +2831,147 @@ body.selmode .row .thumb{display:none;}
     });
   }
 
+  /* ---------- 영상 변환 진행 표시 ---------- */
+  var vprogEl=null, vprogT=null;
+  function vprogShow(msg){
+    if(!vprogEl){
+      vprogEl=document.createElement("div");
+      vprogEl.style.cssText="position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom, 0px) + 150px);"
+        +"background:#191713;color:#F4F0E6;font-size:13px;line-height:1.4;padding:10px 16px;border-radius:18px;"
+        +"z-index:97;pointer-events:none;max-width:86vw;text-align:center;display:none;box-shadow:0 4px 16px rgba(0,0,0,.22);";
+      document.body.appendChild(vprogEl);
+    }
+    vprogEl.textContent=msg; vprogEl.style.display="block";
+    clearTimeout(vprogT);
+  }
+  function vprogHide(delay){
+    clearTimeout(vprogT);
+    vprogT=setTimeout(function(){ if(vprogEl) vprogEl.style.display="none"; }, delay||0);
+  }
+
+  /* 영상 하나 변환 (변환본은 IndexedDB vidfix: 키에 캐시) */
+  function vidFixOne(e, vb, onPct){
+    return photoGet("vidfix:"+e.id).then(function(cached){
+      if(cached && typeof cached==="object" && cached.size){
+        return blobBytes(cached).then(function(b){
+          return { blob:cached, out:b, changed:true, cached:true, srcBytes:(vb&&vb.size)||0 };
+        });
+      }
+      return VIDFIX.convert(vb, { onProgress:onPct }).then(function(res){
+        if(!res.changed) return res;
+        return blobBytes(res.blob).then(function(b){
+          res.out=b;
+          try{ photoPut("vidfix:"+e.id, res.blob).catch(function(){}); }catch(err){}
+          return res;
+        });
+      });
+    });
+  }
+
+  /* 동영상들을 차례로 변환하고 결과 바이트를 vfixReady 에 담는다 */
+  function prepVideos(vids, notes){
+    vfixReady = {}; vfixPass = {};
+    if(!vids.length) return Promise.resolve();
+    var i=0;
+    function next(){
+      if(i>=vids.length) return Promise.resolve();
+      var e=vids[i++];
+      var longMsg = ((e.dur||0) > 25) ? "긴 영상이라 시간이 걸려요 · " : "";
+      vprogShow(longMsg+"영상 변환 중 "+i+"/"+vids.length+"…");
+      var last=-1;
+      return photoGet("vid:"+e.id).then(function(vb){
+        if(!vb || typeof vb!=="object"){ notes.push({id:e.id, kind:"fail", code:"no-file"}); return; }
+        return vidFixOne(e, vb, function(p){
+          if(p-last>=5 || p===100){ last=p; vprogShow(longMsg+"영상 변환 중 "+i+"/"+vids.length+" · "+p+"%"); }
+        }).then(function(res){
+          if(res.changed){
+            if(res.out && res.out.length){
+              vfixReady[e.id]={ bytes:res.out };
+              notes.push({ id:e.id, kind:(res.fit===false?"big":"conv"),
+                src:(res.srcBytes||vb.size||0), out:res.out.length, audio:!!res.audio });
+            } else {
+              throw (new Error("empty-output"));
+            }
+          } else {
+            vfixPass[e.id]=true;
+          }
+        });
+      }).catch(function(err){
+        notes.push({ id:e.id, kind:"fail", code:(err&&err.code)||"", msg:(err&&err.message)||"" });
+      }).then(function(){ return next(); });
+    }
+    return next();
+  }
+
+  function vnoteText(notes, made){
+    var conv=0, sIn=0, sOut=0, fails=0, big=0, noAudio=0, codes={};
+    notes.forEach(function(n){
+      if(n.kind==="fail"){ fails++; codes[n.code||""]=1; }
+      else { conv++; sIn+=n.src; sOut+=n.out; if(n.kind==="big") big++; if(n.audio===false) noAudio++; }
+    });
+    var out=[];
+    if(conv && sIn){
+      out.push("영상 "+conv+"건 "+fmtSize(sIn)+" → "+fmtSize(sOut));
+      if(sOut>sIn) out.push("원본보다 커져 비트레이트를 낮췄어요");
+    }
+    if(noAudio) out.push("영상 "+noAudio+"건은 소리 없이 들어갔어요");
+    if(fails){
+      var why="";
+      if(codes["dec-unsupported"]) why="이 폰에서 이 영상 코덱을 열 수 없어";
+      else if(codes["no-webcodecs"]) why="이 브라우저가 영상 변환을 지원하지 않아";
+      out.push("영상 "+fails+"건은 "+(why||"변환하지 못해")+" 썸네일로 넣었어요");
+    }
+    return out.join(" · ");
+  }
+
+  var pptBusy=false;
   $("pptx").addEventListener("click", function(ev){
     ev.preventDefault();
+    if(pptBusy) return;
     var es=allEntries();
     var view=filterByFolder(es, curFolder);
     if(!view.length){ toast("PPT로 만들 기록이 없어요"); return; }
+    var sorted=view.slice().sort(function(a,b){ return a.seq-b.seq; });
+    var vids=sorted.filter(function(e){ return e.type==="video"; });
+    var vnotes=[];
+    pptBusy=true;
     toast("PPT 보고서 만드는 중…");
     setTimeout(function(){
-      var sorted=view.slice().sort(function(a,b){ return a.seq-b.seq; });
-      var tasks=sorted.map(function(e){
-        if(e.type==="video") return videoPptxItem(e);
-        var pMain = e.img ? Promise.resolve(e.img) : photoGet(e.id).then(function(d){ return d||e.thumb||""; });
-        var pRaw = photoGet("raw:"+e.id);
-        return Promise.all([pMain, pRaw]).then(function(pair){
-          var hasShapes = !!(e.strokes && e.strokes.length && pair[1]);
-          var imgUrl = hasShapes ? pair[1] : (pair[0] || pair[1] || "");
-          if(!imgUrl) return { entry:e, bytes:null, ext:"jpg", w:1600, h:900, strokes:[] };
-          return imgDim(imgUrl).then(function(dim){
-            var isPng = imgUrl.indexOf("data:image/png")===0;
-            var rawBytes = dataUrlBytes(imgUrl);
-            if(!isPng && jpegOrientation(rawBytes)!==1){
-              return bakeUpright(imgUrl).then(function(up){
-                return {
-                  entry:e,
-                  bytes:dataUrlBytes(up.url),
-                  ext:"jpg",
-                  w:up.w, h:up.h,
-                  strokes:hasShapes ? e.strokes : []
-                };
-              });
-            }
-            return {
-              entry:e,
-              bytes:rawBytes,
-              ext:isPng?"png":"jpg",
-              w:dim.w, h:dim.h,
-              strokes:hasShapes ? e.strokes : []
-            };
+      prepVideos(vids, vnotes).then(function(){
+        var tasks=sorted.map(function(e){
+          if(e.type==="video") return videoPptxItem(e);
+          var pMain = e.img ? Promise.resolve(e.img) : photoGet(e.id).then(function(d){ return d||e.thumb||""; });
+          var pRaw = photoGet("raw:"+e.id);
+          return Promise.all([pMain, pRaw]).then(function(pair){
+            var hasShapes = !!(e.strokes && e.strokes.length && pair[1]);
+            var imgUrl = hasShapes ? pair[1] : (pair[0] || pair[1] || "");
+            if(!imgUrl) return { entry:e, bytes:null, ext:"jpg", w:1600, h:900, strokes:[] };
+            return imgDim(imgUrl).then(function(dim){
+              var isPng = imgUrl.indexOf("data:image/png")===0;
+              var rawBytes = dataUrlBytes(imgUrl);
+              if(!isPng && jpegOrientation(rawBytes)!==1){
+                return bakeUpright(imgUrl).then(function(up){
+                  return {
+                    entry:e,
+                    bytes:dataUrlBytes(up.url),
+                    ext:"jpg",
+                    w:up.w, h:up.h,
+                    strokes:hasShapes ? e.strokes : []
+                  };
+                });
+              }
+              return {
+                entry:e,
+                bytes:rawBytes,
+                ext:isPng?"png":"jpg",
+                w:dim.w, h:dim.h,
+                strokes:hasShapes ? e.strokes : []
+              };
+            });
           });
         });
-      });
-      Promise.all(tasks).then(function(items){
+        return Promise.all(tasks);
+      }).then(function(items){
         var titleName = (curFolder && curFolder!=="__NONE__") ? curFolder : "현장 기록";
         var made = makePptx(titleName, items);
         var blob = (made && made.blob) ? made.blob : made;
@@ -2129,9 +2982,12 @@ body.selmode .row .thumb{display:none;}
           if(made && made.vids) msg+=" · 영상 "+made.vids+"건은 슬라이드에서 재생됩니다";
           if(made && made.posters) msg+=" · 영상 "+made.posters+"건은 썸네일로 대체";
           toast(msg);
+          var extra=vnoteText(vnotes);
+          if(extra){ vprogShow(extra); vprogHide(6500); } else { vprogHide(0); }
         }
-        catch(err){ toast("PPT를 만들지 못했어요"); }
-      });
+        catch(err){ vprogHide(0); toast("PPT를 만들지 못했어요"); }
+        pptBusy=false;
+      }).catch(function(){ vprogHide(0); pptBusy=false; toast("PPT를 만들지 못했어요"); });
     }, 60);
   });
 

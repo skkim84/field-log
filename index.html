@@ -1231,7 +1231,7 @@ body.selmode .row .thumb{display:none;}
     if(!draft||draft.isNew) return;
     if(delBtn.dataset.armed!=="1"){ delBtn.dataset.armed="1"; delBtn.textContent="한 번 더 누르면 삭제됩니다"; return; }
     localStorage.removeItem(PREFIX+draft.id);
-    photoDel(draft.id); photoDel("raw:"+draft.id); photoDel("th:"+draft.id); photoDel("vid:"+draft.id); photoDel("vidfix:"+draft.id); photoDel("vidfix2:"+draft.id); photoDel("vidfix3:"+draft.id);
+    photoDel(draft.id); photoDel("raw:"+draft.id); photoDel("th:"+draft.id); photoDel("vid:"+draft.id); photoDel("vidfix:"+draft.id); photoDel("vidfix2:"+draft.id); photoDel("vidfix3:"+draft.id); photoDel("vidfix4:"+draft.id);
     closeEditor(); lastQuotaAt=0; render(); toast("삭제했습니다");
   });
 
@@ -1403,7 +1403,7 @@ body.selmode .row .thumb{display:none;}
     if(!ids.length){ toast("먼저 기록을 골라 주세요"); return; }
     if(this.dataset.armed!=="1"){ this.dataset.armed="1"; this.textContent="한 번 더"; return; }
     this.dataset.armed=""; this.textContent="삭제";
-    ids.forEach(function(id){ localStorage.removeItem(PREFIX+id); photoDel(id); photoDel("raw:"+id); photoDel("th:"+id); photoDel("vid:"+id); photoDel("vidfix:"+id); photoDel("vidfix2:"+id); photoDel("vidfix3:"+id); });
+    ids.forEach(function(id){ localStorage.removeItem(PREFIX+id); photoDel(id); photoDel("raw:"+id); photoDel("th:"+id); photoDel("vid:"+id); photoDel("vidfix:"+id); photoDel("vidfix2:"+id); photoDel("vidfix3:"+id); photoDel("vidfix4:"+id); });
     setSelMode(false); lastQuotaAt=0; toast(ids.length+"건을 지웠습니다");
   });
 
@@ -1752,7 +1752,7 @@ body.selmode .row .thumb{display:none;}
     var targets=allEntries().filter(function(e){ return e.folder===f.name; });
     targets.forEach(function(e){
       try{ localStorage.removeItem(PREFIX+e.id); }catch(err){}
-      photoDel(e.id); photoDel("raw:"+e.id); photoDel("th:"+e.id); photoDel("vid:"+e.id); photoDel("vidfix:"+e.id); photoDel("vidfix2:"+e.id); photoDel("vidfix3:"+e.id);
+      photoDel(e.id); photoDel("raw:"+e.id); photoDel("th:"+e.id); photoDel("vid:"+e.id); photoDel("vidfix:"+e.id); photoDel("vidfix2:"+e.id); photoDel("vidfix3:"+e.id); photoDel("vidfix4:"+e.id);
     });
     writeJSON(FOLD_KEY, folders().filter(function(x){ return x.id!==f.id; }));
     if(curFolder===f.name){ curFolder=""; sessionSet(CUR_KEY,""); }
@@ -2241,9 +2241,36 @@ body.selmode .row .thumb{display:none;}
       var k = boxes(d, p + 86, p + sz);
       e.avcC = pick(k, 'avcC'); e.hvcC = pick(k, 'hvcC');
     } else if (type === 'mp4a') {
+      /* 퀵타임(mov) 사운드 샘플 엔트리는 버전에 따라 헤더 길이가 다르고,
+         esds 가 mp4a 바로 아래가 아니라 wave 안에 들어 있는 경우가 많다. */
+      var ver = ru16(d, p + 16);
       e.channels = ru16(d, p + 24); e.sampleRate = ru32(d, p + 32) >>> 16;
-      var k2 = boxes(d, p + 36, p + sz);
+      var cs = p + 36;
+      if (ver === 1) cs = p + 52;
+      else if (ver === 2) {
+        cs = p + 72;
+        try {
+          var fr = new DataView(d.buffer, d.byteOffset + p + 40, 8).getFloat64(0, false);
+          if (fr >= 8000 && fr <= 384000) e.sampleRate = Math.round(fr);
+        } catch (err0) { }
+        var ch2 = ru32(d, p + 48);
+        if (ch2 >= 1 && ch2 <= 8) e.channels = ch2;
+      }
+      e.version = ver;
+      var k2 = boxes(d, cs, p + sz);
       e.esds = pick(k2, 'esds');
+      if (!e.esds) {
+        var wv = pick(k2, 'wave');
+        if (wv) {
+          e.esds = pick(sub(d, wv), 'esds');
+          if (!e.esds) {                       /* wave 가 한 겹 더 감싼 파일 */
+            var wk = sub(d, wv);
+            for (var wi = 0; wi < wk.length && !e.esds; wi++) {
+              if (wk[wi].t === 'wave') e.esds = pick(sub(d, wk[wi]), 'esds');
+            }
+          }
+        }
+      }
     }
     return e;
   }
@@ -2329,7 +2356,7 @@ body.selmode .row .thumb{display:none;}
     var samples = [], maxEnd = 0;
     for (i = 0; i < sizes.length; i++) {
       var nd = i + 1 < sizes.length ? Math.max(0, dts[i + 1] - dts[i]) : (entries.length ? entries[entries.length - 1][1] : 0);
-      samples.push({ off: offs[i], size: sizes[i], dts: dts[i], cts: cts[i], dur: nd, sync: isSync[i] });
+      samples.push({ off: offs[i], size: sizes[i], dts: dts[i], cts: cts[i], co: cts[i] - dts[i], dur: nd, sync: isSync[i] });
       maxEnd = Math.max(maxEnd, cts[i] + nd);
     }
     return { samples: samples, totalTicks: totalTicks, cfr: allSame && entries.length <= 2, entries: entries, durTicks: (totalTicks || maxEnd) };
@@ -2382,7 +2409,12 @@ body.selmode .row .thumb{display:none;}
     var top = boxes(d, 0, d.length);
     var moov = pick(top, 'moov');
     if (!moov) throw new VErr('bad-mp4');
-    var out = { tracks: [], moovFirst: top.length > 0 && top[0].t === 'moov' };
+    var out = { tracks: [], moovFirst: top.length > 0 && top[0].t === 'moov', brand: '', compat: [] };
+    var ft = pick(top, 'ftyp');
+    if (ft) {
+      out.brand = f4(d, ft.p + 8);
+      for (var bi = 16; bi + 4 <= ft.s; bi += 4) out.compat.push(f4(d, ft.p + bi));
+    }
     var mk = sub(d, moov), mvhd = pick(mk, 'mvhd');
     out.movieTimescale = 1000;
     if (mvhd) {
@@ -2514,6 +2546,15 @@ body.selmode .row .thumb{display:none;}
     return '';
   }
 
+  /* 컨테이너 브랜드: 파워포인트가 그대로 받아들이는 mp4 계열인지.
+     퀵타임(qt  )·생소한 브랜드의 .mov 는 그대로 넣으면 열리지 않는다. */
+  var OK_BRANDS = ['isom', 'iso2', 'iso4', 'iso5', 'iso6', 'mp41', 'mp42', 'avc1', 'M4V ', 'm4v ', 'mmp4'];
+  function containerOk(info) {
+    var b = info.brand || '';
+    if (!b) return true;
+    return OK_BRANDS.indexOf(b) >= 0;
+  }
+
   /* 오디오 샘플 엔트리가 파워포인트가 받아들이는 모양인지:
      FullBox · ES_ID≠0 · 4바이트 서술자 길이 · ASC 있음 */
   function audioOkay(d, info) {
@@ -2532,7 +2573,7 @@ body.selmode .row .thumb{display:none;}
     var chunks = [], i;
     for (i = 0; i < v.samples.length; i++) {
       var s = v.samples[i];
-      chunks.push({ data: d.subarray(s.off, s.off + s.size), key: !!s.sync });
+      chunks.push({ data: d.subarray(s.off, s.off + s.size), key: !!s.sync, cts: s.co || 0 });
     }
     var audio = null;
     try { audio = audioTrack(d, info.audio); } catch (err) { audio = null; }
@@ -2557,16 +2598,20 @@ body.selmode .row .thumb{display:none;}
       if (!(global.VideoDecoder && global.VideoEncoder)) throw new VErr('no-webcodecs');
       var why = needsFix(d, info);
       if (!why) {
-        /* 영상은 그대로 둘 수 있는데 오디오 샘플 엔트리만 파워포인트가 싫어하는 모양이면 재인코딩 없이 재포장 */
-        if (!audioOkay(d, info)) {
+        /* 오디오 샘플 엔트리 모양이 파워포인트가 싫어하는 모양이거나,
+           컨테이너가 퀵타임(.mov)이라 그대로 넣을 수 없으면 재인코딩 없이 재포장 */
+        var audioBad = !audioOkay(d, info);
+        var brandBad = !containerOk(info);
+        if (audioBad || brandBad) {
           var st0 = info.video.stts && info.video.stts.length === 1 ? info.video.stts[0][1] : 0;
           var fpsOk = st0 > 0 && Math.abs(info.video.timescale / st0 - FPS) < 0.2;
+          var why2 = audioBad ? 'audio-esds' : 'brand';
           if (fpsOk) {
             try {
               var rx = remuxOnly(d, info);
               if (rx && rx.length) {
                 return {
-                  changed: true, blob: new Blob([rx], { type: 'video/mp4' }), reason: 'audio-esds', remux: true,
+                  changed: true, blob: new Blob([rx], { type: 'video/mp4' }), reason: why2, remux: true,
                   w: info.video.entry.width, h: info.video.entry.height,
                   dur: info.video.durTicks / info.video.timescale,
                   bytes: rx.length, srcBytes: d.length, audio: !!info.audio,
@@ -2575,7 +2620,7 @@ body.selmode .row .thumb{display:none;}
               }
             } catch (e1) { }
           }
-          return transcode(d, info, onP).then(function (res) { res.reason = 'audio-esds'; return res; });
+          return transcode(d, info, onP).then(function (res) { res.reason = why2; return res; });
         }
         return {
           changed: false, blob: blob, reason: 'ok',
@@ -2898,6 +2943,17 @@ body.selmode .row .thumb{display:none;}
     if (!nV) throw new VErr('no-frames');
     var vTick = Math.round(vt / FPS);
     var vDur = nV * vTick;
+    /* B프레임 합성 시각(ctts): 원본의 표시 순서를 그대로 살린다 */
+    var vC = [], anyC = false, minC = 0;
+    for (i = 0; i < nV; i++) {
+      var cc0 = vSamples[i].cts || 0;
+      vC.push(cc0);
+      if (cc0) anyC = true;
+      if (cc0 < minC) minC = cc0;
+    }
+    var cShift = anyC && minC < 0 ? -minC : 0;      /* ctts v0 는 음수 오프셋을 못 쓴다 */
+    var vMedia = 0;
+    if (anyC) { vMedia = vC[0] + cShift; if (vMedia >= vDur) vMedia = 0; }
     var ftyp = box('ftyp', [txt('isom'), b32(512), txt('isom'), txt('iso2'), txt('avc1'), txt('mp41')]);
     var free = box('free', []);
     var vsi = spsInfo(o.avcC);
@@ -2985,7 +3041,19 @@ body.selmode .row .thumb{display:none;}
       var keys = [], kc = 0;
       for (i = 0; i < nV; i++) if (vSamples[i].key) { keys.push(b32(i + 1)); kc++; }
       var stssV = kc ? fbox('stss', 0, 0, [b32(kc)].concat(keys)) : null;
-      var stblV = box('stbl', [stsdV, sttsV].concat(stssV ? [stssV] : [], [tv.stsc, stszV, tv.stco]));
+      var cttsV = null;
+      if (anyC) {
+        var cparts = [], kk = -1;
+        for (var ci = 0; ci < nV; ci++) {
+          var oo = vC[ci] + cShift;
+          if (kk >= 0 && cparts[kk][1] === oo) cparts[kk][0]++;
+          else { cparts.push([1, oo]); kk++; }
+        }
+        var cpb = [b32(cparts.length)];
+        for (var cj = 0; cj < cparts.length; cj++) cpb.push(b32(cparts[cj][0]), b32(cparts[cj][1]));
+        cttsV = fbox('ctts', 0, 0, cpb);
+      }
+      var stblV = box('stbl', [stsdV, sttsV].concat(stssV ? [stssV] : [], cttsV ? [cttsV] : [], [tv.stsc, stszV, tv.stco]));
       var minfV = box('minf', [fbox('vmhd', 0, 1, [b16(0), zeros(6)]), dinf, stblV]);
       var mdiaV = box('mdia', [
         fbox('mdhd', 0, 0, [b32(0), b32(0), b32(vt), b32(vDur), b16(0x55c4), b16(0)]),
@@ -2997,7 +3065,7 @@ body.selmode .row .thumb{display:none;}
         zeros(8), b16(0), b16(0), b16(0), b16(0),
         MATRIX_I, b32(o.w << 16), b32(o.h << 16)
       ]);
-      var edtsV = box('edts', [fbox('elst', 0, 0, [b32(1), b32(vDurMs), b32(0), b16(1), b16(0)])]);
+      var edtsV = box('edts', [fbox('elst', 0, 0, [b32(1), b32(vDurMs), b32(vMedia), b16(1), b16(0)])]);
       var traks = [box('trak', [tkhdV, edtsV, mdiaV])];
 
       if (a) {
@@ -3136,7 +3204,7 @@ body.selmode .row .thumb{display:none;}
 
   /* 영상 하나 변환 (변환본은 IndexedDB vidfix: 키에 캐시) */
   function vidFixOne(e, vb, onPct){
-    return photoGet("vidfix3:"+e.id).then(function(cached){
+    return photoGet("vidfix4:"+e.id).then(function(cached){
       if(cached && typeof cached==="object" && cached.size){
         return blobBytes(cached).then(function(b){
           return { blob:cached, out:b, changed:true, cached:true, srcBytes:(vb&&vb.size)||0 };
@@ -3146,7 +3214,7 @@ body.selmode .row .thumb{display:none;}
         if(!res.changed) return res;
         return blobBytes(res.blob).then(function(b){
           res.out=b;
-          try{ photoPut("vidfix3:"+e.id, res.blob).catch(function(){}); photoDel("vidfix:"+e.id); photoDel("vidfix2:"+e.id); }catch(err){}
+          try{ photoPut("vidfix4:"+e.id, res.blob).catch(function(){}); photoDel("vidfix:"+e.id); photoDel("vidfix2:"+e.id); photoDel("vidfix3:"+e.id); }catch(err){}
           return res;
         });
       });

@@ -535,16 +535,44 @@ body.selmode .row .thumb{display:none;}
     });
   }
 
+  function fmtSize(b){
+    if(b===null || b===undefined || isNaN(b)) return "";
+    var u=["B","KB","MB","GB","TB"], i=0, n=Number(b);
+    while(n>=1024 && i<u.length-1){ n/=1024; i++; }
+    return (i===0 ? Math.round(n) : (n<10 ? n.toFixed(1) : Math.round(n))) + u[i];
+  }
+  var quotaInfo=null, lastQuotaAt=0;
+  function refreshQuota(){
+    if(!(navigator.storage && navigator.storage.estimate)) return;
+    var now=Date.now();
+    if(now-lastQuotaAt<2000) return;
+    lastQuotaAt=now;
+    navigator.storage.estimate().then(function(est){
+      quotaInfo={ usage:est.usage||0, quota:est.quota||0 };
+      updateStatus();
+    }).catch(function(){});
+  }
+  function updateStatus(){
+    var statusEl=$("status"); if(!statusEl) return;
+    var es=allEntries();
+    var view=filterByFolder(es, curFolder);
+    var head = (curFolder==="__NONE__") ? ("폴더 없음 "+view.length+"건") : (curFolder ? (curFolder+" "+view.length+"건") : ("전체 "+es.length+"건"));
+    var line = head+" · 전체 "+es.length+"건";
+    if(quotaInfo && quotaInfo.quota){
+      var left=Math.max(0, quotaInfo.quota-quotaInfo.usage);
+      line += " · 저장 "+fmtSize(quotaInfo.usage)+" / 한도 "+fmtSize(quotaInfo.quota)+" (남음 "+fmtSize(left)+")";
+    } else {
+      line += " · 폰 저장공간이 허용하는 만큼 저장됩니다";
+    }
+    statusEl.textContent=line;
+    statusEl.title=line;
+  }
   function render(){
     var es=allEntries();
     var view = filterByFolder(es, curFolder);
     countEl.textContent=es.length;
-    var statusEl=$("status");
-    if(statusEl){
-      if(curFolder==="__NONE__") statusEl.textContent="폴더 없음 "+view.length+"건 · 전체 "+es.length+"건 (무제한 저장)";
-      else if(curFolder) statusEl.textContent=curFolder+" "+view.length+"건 · 전체 "+es.length+"건 (무제한 저장)";
-      else statusEl.textContent="전체 "+es.length+"건 · 폰 저장공간이 허용하는 만큼 저장됩니다";
-    }
+    updateStatus();
+    refreshQuota();
     if(selinfoEl) selinfoEl.textContent=Object.keys(selIds).length+"건 선택";
     var selAllBtn=$("selall");
     if(selAllBtn){

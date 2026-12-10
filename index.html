@@ -1231,7 +1231,7 @@ body.selmode .row .thumb{display:none;}
     if(!draft||draft.isNew) return;
     if(delBtn.dataset.armed!=="1"){ delBtn.dataset.armed="1"; delBtn.textContent="한 번 더 누르면 삭제됩니다"; return; }
     localStorage.removeItem(PREFIX+draft.id);
-    photoDel(draft.id); photoDel("raw:"+draft.id); photoDel("th:"+draft.id); photoDel("vid:"+draft.id); photoDel("vidfix:"+draft.id);
+    photoDel(draft.id); photoDel("raw:"+draft.id); photoDel("th:"+draft.id); photoDel("vid:"+draft.id); photoDel("vidfix:"+draft.id); photoDel("vidfix2:"+draft.id);
     closeEditor(); lastQuotaAt=0; render(); toast("삭제했습니다");
   });
 
@@ -1403,7 +1403,7 @@ body.selmode .row .thumb{display:none;}
     if(!ids.length){ toast("먼저 기록을 골라 주세요"); return; }
     if(this.dataset.armed!=="1"){ this.dataset.armed="1"; this.textContent="한 번 더"; return; }
     this.dataset.armed=""; this.textContent="삭제";
-    ids.forEach(function(id){ localStorage.removeItem(PREFIX+id); photoDel(id); photoDel("raw:"+id); photoDel("th:"+id); photoDel("vid:"+id); photoDel("vidfix:"+id); });
+    ids.forEach(function(id){ localStorage.removeItem(PREFIX+id); photoDel(id); photoDel("raw:"+id); photoDel("th:"+id); photoDel("vid:"+id); photoDel("vidfix:"+id); photoDel("vidfix2:"+id); });
     setSelMode(false); lastQuotaAt=0; toast(ids.length+"건을 지웠습니다");
   });
 
@@ -1752,7 +1752,7 @@ body.selmode .row .thumb{display:none;}
     var targets=allEntries().filter(function(e){ return e.folder===f.name; });
     targets.forEach(function(e){
       try{ localStorage.removeItem(PREFIX+e.id); }catch(err){}
-      photoDel(e.id); photoDel("raw:"+e.id); photoDel("th:"+e.id); photoDel("vid:"+e.id); photoDel("vidfix:"+e.id);
+      photoDel(e.id); photoDel("raw:"+e.id); photoDel("th:"+e.id); photoDel("vid:"+e.id); photoDel("vidfix:"+e.id); photoDel("vidfix2:"+e.id);
     });
     writeJSON(FOLD_KEY, folders().filter(function(x){ return x.id!==f.id; }));
     if(curFolder===f.name){ curFolder=""; sessionSet(CUR_KEY,""); }
@@ -2057,6 +2057,7 @@ body.selmode .row .thumb{display:none;}
      ============================================================ */
   var VIDFIX = (function (global) {
   var MAX_SIDE = 1920, FPS = 30, V_TIMESCALE = 15360;
+
   function VErr(code, msg) { this.name = 'VErr'; this.code = code; this.message = msg || code; }
   VErr.prototype = Object.create(Error.prototype);
 
@@ -2091,6 +2092,13 @@ body.selmode .row .thumb{display:none;}
   function fbox(t, ver, flags, parts) {
     return box(t, [new Uint8Array([ver, (flags >>> 16) & 255, (flags >>> 8) & 255, flags & 255])].concat(parts));
   }
+  var boxB = function (t, parts) {
+    var body = cat(parts), r = new Uint8Array(8 + body.length);
+    var n = r.length;
+    r[0] = (n >>> 24) & 255; r[1] = (n >>> 16) & 255; r[2] = (n >>> 8) & 255; r[3] = n & 255;
+    r.set(t, 4); r.set(body, 8); return r;
+  };
+  var T_TOO = new Uint8Array([0xa9, 0x74, 0x6f, 0x6f]);
   var MATRIX_I = cat([b32(0x00010000), b32(0), b32(0), b32(0), b32(0x00010000), b32(0), b32(0), b32(0), b32(0x40000000)]);
 
   /* ---------- MP4 박스 ---------- */
@@ -2275,12 +2283,27 @@ body.selmode .row .thumb{display:none;}
     var handler = f4(d, body(hdlr) + 8);
     var stbl = pick(sub(d, minf), 'stbl'); if (!stbl) return null;
     var sk = sub(d, stbl), stsd = pick(sk, 'stsd'); if (!stsd) return null;
+    /* 편집 목록(엘스트): 인코더 프라이밍 등 앞에서 건너뛸 구간 */
+    var editStart = 0;
+    var edts = pick(tk, 'edts');
+    if (edts) {
+      var elst = pick(sub(d, edts), 'elst');
+      if (elst) {
+        var ep = body(elst), ev = d[ep], en = ru32(d, ep + 4), eq = ep + 8, ei;
+        for (ei = 0; ei < en; ei++) {
+          var mt = ev === 1 ? ri32(d, eq + 8) : ri32(d, eq + 4);
+          if (mt >= 0) { editStart = mt; break; }
+          eq += ev === 1 ? 20 : 12;
+        }
+      }
+    }
     var entry = parseStsd(d, stsd);
     if (!entry) return null;
     var tbl = sampleTable(d, sk);
     if (!tbl) return null;
     return {
       id: trackId, kind: handler === 'vide' ? 'video' : (handler === 'soun' ? 'audio' : handler),
+      editStart: editStart,
       timescale: timescale, duration: duration, matrix: matrix, entry: entry,
       samples: tbl.samples, cfr: tbl.cfr, stts: tbl.entries, durTicks: tbl.durTicks
     };
@@ -2647,72 +2670,127 @@ body.selmode .row .thumb{display:none;}
     });
   }
 
-  /* ---------- 오디오 트랙 (AAC 원본 그대로 복사) ---------- */
+  /* ---------- 오디오 트랙 (AAC 원본 샘플 그대로 복사) ---------- */
   function audioTrack(d, a) {
     if (!a) return null;
     if (!(a.entry.type === 'mp4a' && a.entry.esds)) return null;
     var esds = d.subarray(body(a.entry.esds) + 4, a.entry.esds.p + a.entry.esds.s);
-    var samples = [], i;
+    var samples = [], i, last = a.timescale > 0 ? Math.round(a.timescale * 1024 / 48000) : 1024;
     for (i = 0; i < a.samples.length; i++) {
       var s = a.samples[i];
       if (!s.size) continue;
-      samples.push({ data: d.subarray(s.off, s.off + s.size) });
+      var du = s.dur > 0 ? s.dur : last;
+      last = du;
+      samples.push({ data: d.subarray(s.off, s.off + s.size), dur: du });
     }
     if (!samples.length) return null;
-    var entries = [], j;
-    for (j = 0; j < a.stts.length; j++) {
-      if (a.stts[j][0] > 0) {
-        if (entries.length && entries[entries.length - 1][1] === a.stts[j][1]) entries[entries.length - 1][0] += a.stts[j][0];
-        else entries.push([a.stts[j][0], a.stts[j][1]]);
-      }
+
+    /* 샘플별 시작 시각과 stts(개수, 델타) 재구성 */
+    var t = 0, entries = [];
+    for (i = 0; i < samples.length; i++) {
+      samples[i].ts = t; t += samples[i].dur;
+      if (entries.length && entries[entries.length - 1][1] === samples[i].dur) entries[entries.length - 1][0]++;
+      else entries.push([1, samples[i].dur]);
     }
+    var edit = (a.editStart > 0 && a.editStart < t) ? a.editStart : 0;
     return {
       timescale: a.timescale, samples: samples, stts: entries,
       channels: a.entry.channels || 2, sampleRate: a.entry.sampleRate || 48000,
-      durTicks: a.durTicks, esds: esds
+      durTicks: t, editStart: edit, esds: esds
     };
   }
 
-  /* ---------- MP4 먹서 (moov 먼저 = faststart) ---------- */
+  /* ---------- MP4 먹서 ----------
+     moov 먼저(faststart) + 비디오/오디오 샘플을 1초 창 단위로 맞물려 mdat 에 배치.
+     edts/elst, btrt, pasp, udta/meta 를 넣어 파워포인트가 받아들이는 표준 구조에 맞춘다. */
   function mux(o) {
+    var i, j, w;
     var vt = V_TIMESCALE;
     var vSamples = o.chunks, nV = vSamples.length;
+    if (!nV) throw new VErr('no-frames');
     var vTick = Math.round(vt / FPS);
     var vDur = nV * vTick;
     var ftyp = box('ftyp', [txt('isom'), b32(512), txt('isom'), txt('iso2'), txt('avc1'), txt('mp41')]);
-    var a = o.audio, i;
-
-    var vBytes = [], aBytes = [];
-    for (i = 0; i < nV; i++) vBytes.push(vSamples[i].data);
-    if (a) for (i = 0; i < a.samples.length; i++) aBytes.push(a.samples[i].data);
+    var a = o.audio;
 
     var movieTs = 1000;
-    var aDurMs = a ? Math.round(a.durTicks / a.timescale * 1000) : 0;
     var vDurMs = Math.round(vDur / vt * 1000);
-    var movieDur = Math.max(vDurMs, aDurMs);
+    var aDurMs = a ? Math.round((a.durTicks - (a.editStart || 0)) / a.timescale * 1000) : 0;
+    var durSec = Math.max(vDurMs, aDurMs) / 1000;
+    if (!(durSec > 0)) durSec = nV / FPS;
+
+    /* --- 1초 창 청크: 비디오 30프레임, 오디오 같은 구간의 AAC 샘플 --- */
+    var vc = [], ac = [], s0, cnt, sz;
+    var perV = FPS;
+    for (w = 0; w * perV < nV; w++) {
+      s0 = w * perV;
+      cnt = Math.min(perV, nV - s0);
+      sz = 0;
+      for (i = s0; i < s0 + cnt; i++) sz += vSamples[i].data.length;
+      vc.push({ s0: s0, n: cnt, sz: sz });
+    }
+    if (a) {
+      var curW = -1, cur = null;
+      for (i = 0; i < a.samples.length; i++) {
+        w = Math.floor(a.samples[i].ts / a.timescale);
+        if (w !== curW) { cur = { s0: i, n: 0, sz: 0 }; ac.push(cur); curW = w; }
+        cur.n++; cur.sz += a.samples[i].data.length;
+      }
+    }
+
+    /* --- 비트레이트(btrt) --- */
+    var vTot = 0, vMax = 0, aTot = 0, aMax = 0;
+    for (i = 0; i < vc.length; i++) { vTot += vc[i].sz; if (vc[i].sz > vMax) vMax = vc[i].sz; }
+    for (i = 0; i < ac.length; i++) { aTot += ac[i].sz; if (ac[i].sz > aMax) aMax = ac[i].sz; }
+    var vAvgBr = Math.round(vTot * 8 / durSec), vMaxBr = Math.max(vAvgBr, Math.round(vMax * 8));
+    var aAvgBr = Math.round(aTot * 8 / durSec), aMaxBr = Math.max(aAvgBr, Math.round(aMax * 8));
+
+    /* --- 인터리브 순서 (V,A,V,A…) --- */
+    var order = [], maxW = Math.max(vc.length, ac.length);
+    for (w = 0; w < maxW; w++) {
+      if (w < vc.length) order.push({ tr: 0, c: vc[w] });
+      if (w < ac.length) order.push({ tr: 1, c: ac[w] });
+    }
+    var totalBytes = 0;
+    for (i = 0; i < order.length; i++) totalBytes += order[i].c.sz;
 
     var dref = fbox('dref', 0, 0, [b32(1), fbox('url ', 0, 1, [])]);
     var dinf = box('dinf', [dref]);
+    var use64 = totalBytes > 0xffff0000;
 
-    function makeMoov(vOffsets, aOffsets) {
+    function chunkTable(chunks, offs) {
+      var stsc = [], co = [b32(chunks.length)], t = [];
+      for (var k = 0; k < chunks.length; k++) {
+        if (!stsc.length || stsc[stsc.length - 1][1] !== chunks[k].n) stsc.push([k + 1, chunks[k].n]);
+      }
+      t.push(b32(stsc.length));
+      for (k = 0; k < stsc.length; k++) t.push(b32(stsc[k][0]), b32(stsc[k][1]), b32(1));
+      for (k = 0; k < chunks.length; k++) co.push(b32(offs[k] >>> 0));
+      return {
+        stsc: fbox('stsc', 0, 0, t),
+        stco: use64 ? fbox('co64', 0, 0, [b32(chunks.length)].concat(offs.map(function (v) { return cat([b32(Math.floor(v / 4294967296)), b32(v >>> 0)]); })))
+                    : fbox('stco', 0, 0, co)
+      };
+    }
+
+    function makeMoov(vOff, aOff) {
+      var tv = chunkTable(vc, vOff);
       var stsdV = fbox('stsd', 0, 0, [b32(1), box('avc1', [
         zeros(6), b16(1), b16(0), b16(0), zeros(12),
         b16(o.w), b16(o.h), b32(0x00480000), b32(0x00480000), b32(0), b16(1),
         zeros(32), b16(0x0018), b16(0xffff),
-        box('avcC', [o.avcC])
+        box('avcC', [o.avcC]),
+        fbox('pasp', 0, 0, [b32(1), b32(1)]),
+        box('btrt', [b32(0), b32(vMaxBr), b32(vAvgBr)])
       ])]);
       var sttsV = fbox('stts', 0, 0, [b32(1), b32(nV), b32(vTick)]);
-      var stscV = fbox('stsc', 0, 0, [b32(1), b32(1), b32(1), b32(1)]);
       var szParts = [b32(0), b32(nV)];
       for (i = 0; i < nV; i++) szParts.push(b32(vSamples[i].data.length));
       var stszV = fbox('stsz', 0, 0, szParts);
-      var coParts = [b32(nV)];
-      for (i = 0; i < nV; i++) coParts.push(b32(vOffsets[i]));
-      var stcoV = fbox('stco', 0, 0, coParts);
       var keys = [], kc = 0;
       for (i = 0; i < nV; i++) if (vSamples[i].key) { keys.push(b32(i + 1)); kc++; }
       var stssV = kc ? fbox('stss', 0, 0, [b32(kc)].concat(keys)) : null;
-      var stblV = box('stbl', [stsdV, sttsV, stscV, stszV, stcoV].concat(stssV ? [stssV] : []));
+      var stblV = box('stbl', [stsdV, sttsV].concat(stssV ? [stssV] : [], [tv.stsc, stszV, tv.stco]));
       var minfV = box('minf', [fbox('vmhd', 0, 1, [b16(0), zeros(6)]), dinf, stblV]);
       var mdiaV = box('mdia', [
         fbox('mdhd', 0, 0, [b32(0), b32(0), b32(vt), b32(vDur), b16(0x55c4), b16(0)]),
@@ -2720,30 +2798,29 @@ body.selmode .row .thumb{display:none;}
         minfV
       ]);
       var tkhdV = fbox('tkhd', 0, 3, [
-        b32(0), b32(0), b32(1), b32(0), b32(movieDur),
+        b32(0), b32(0), b32(1), b32(0), b32(vDurMs),
         zeros(8), b16(0), b16(0), b16(0), b16(0),
         MATRIX_I, b32(o.w << 16), b32(o.h << 16)
       ]);
-      var traks = [box('trak', [tkhdV, mdiaV])];
+      var edtsV = box('edts', [fbox('elst', 0, 0, [b32(1), b32(vDurMs), b32(0), b16(1), b16(0)])]);
+      var traks = [box('trak', [tkhdV, edtsV, mdiaV])];
 
       if (a) {
+        var ta = chunkTable(ac, aOff);
         var stsdA = fbox('stsd', 0, 0, [b32(1), box('mp4a', [
           zeros(6), b16(1), b16(0), b16(0), b32(0),
           b16(a.channels), b16(16), b16(0), b16(0),
           b32((a.sampleRate & 0xffff) << 16),
-          box('esds', [a.esds])
+          box('esds', [a.esds]),
+          box('btrt', [b32(0), b32(aMaxBr), b32(aAvgBr)])
         ])]);
         var sttsParts = [b32(a.stts.length)], aDur = 0;
         for (i = 0; i < a.stts.length; i++) { sttsParts.push(b32(a.stts[i][0]), b32(a.stts[i][1])); aDur += a.stts[i][0] * a.stts[i][1]; }
         var sttsA = fbox('stts', 0, 0, sttsParts);
-        var stscA = fbox('stsc', 0, 0, [b32(1), b32(1), b32(1), b32(1)]);
         var szA = [b32(0), b32(a.samples.length)];
         for (i = 0; i < a.samples.length; i++) szA.push(b32(a.samples[i].data.length));
         var stszA = fbox('stsz', 0, 0, szA);
-        var coA = [b32(a.samples.length)];
-        for (i = 0; i < a.samples.length; i++) coA.push(b32(aOffsets[i]));
-        var stcoA = fbox('stco', 0, 0, coA);
-        var stblA = box('stbl', [stsdA, sttsA, stscA, stszA, stcoA]);
+        var stblA = box('stbl', [stsdA, sttsA, ta.stsc, stszA, ta.stco]);
         var minfA = box('minf', [fbox('smhd', 0, 0, [b16(0), b16(0)]), dinf, stblA]);
         var mdiaA = box('mdia', [
           fbox('mdhd', 0, 0, [b32(0), b32(0), b32(a.timescale), b32(aDur), b16(0x55c4), b16(0)]),
@@ -2751,37 +2828,47 @@ body.selmode .row .thumb{display:none;}
           minfA
         ]);
         var tkhdA = fbox('tkhd', 0, 3, [
-          b32(0), b32(0), b32(2), b32(0), b32(movieDur),
+          b32(0), b32(0), b32(2), b32(0), b32(aDurMs),
           zeros(8), b16(0), b16(0), b16(0x0100), b16(0),
           MATRIX_I, b32(0), b32(0)
         ]);
-        traks.push(box('trak', [tkhdA, mdiaA]));
+        var edtsA = box('edts', [fbox('elst', 0, 0, [b32(1), b32(aDurMs), b32(a.editStart || 0), b16(1), b16(0)])]);
+        traks.push(box('trak', [tkhdA, edtsA, mdiaA]));
       }
 
       var mvhd = fbox('mvhd', 0, 0, [
-        b32(0), b32(0), b32(movieTs), b32(movieDur),
+        b32(0), b32(0), b32(movieTs), b32(Math.max(vDurMs, aDurMs)),
         b32(0x00010000), b16(0x0100), b16(0), zeros(8),
         MATRIX_I, zeros(24), b32(a ? 3 : 2)
       ]);
-      return box('moov', [mvhd].concat(traks));
+      var meta = box('meta', [
+        fbox('hdlr', 0, 0, [b32(0), txt('mdir'), txt('appl'), b32(0), b32(0), zeros(1)]),
+        box('ilst', [boxB(T_TOO, [fbox('data', 0, 1, [b32(0), txt('field-log')])])])
+      ]);
+      return box('moov', [mvhd].concat(traks, [box('udta', [meta])]));
     }
 
-    var probe = makeMoov(new Array(nV).fill(0), a ? new Array(a.samples.length).fill(0) : []);
+    /* 오프셋 계산: 크기가 같은 moov 를 한 번 더 만들어 기준 위치를 잡는다 */
+    var probe = makeMoov(new Array(vc.length).fill(0), a ? new Array(ac.length).fill(0) : []);
     var base = ftyp.length + probe.length + 8;
-    var vOff = [], off = base;
-    for (i = 0; i < nV; i++) { vOff.push(off); off += vSamples[i].data.length; }
-    var aOff = [];
-    if (a) for (i = 0; i < a.samples.length; i++) { aOff.push(off); off += a.samples[i].data.length; }
+    var vOff = [], aOff = [], off = base;
+    for (i = 0; i < order.length; i++) {
+      if (order[i].tr === 0) vOff.push(off); else aOff.push(off);
+      off += order[i].c.sz;
+    }
     var moov = makeMoov(vOff, aOff);
-    if (moov.length !== probe.length) moov = makeMoov(vOff, aOff);
-    var bodyLen = 0;
-    for (i = 0; i < vBytes.length; i++) bodyLen += vBytes[i].length;
-    for (i = 0; i < aBytes.length; i++) bodyLen += aBytes[i].length;
-    var n = bodyLen + 8;
+
+    var data = [];
+    for (i = 0; i < order.length; i++) {
+      var c = order[i].c;
+      if (order[i].tr === 0) { for (j = 0; j < c.n; j++) data.push(vSamples[c.s0 + j].data); }
+      else { for (j = 0; j < c.n; j++) data.push(a.samples[c.s0 + j].data); }
+    }
+    var n = (off - base) + 8;
     var mdatHead = new Uint8Array([(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255, 109, 100, 97, 116]);
     return {
-      parts: [ftyp, moov, mdatHead].concat(vBytes, aBytes),
-      length: ftyp.length + moov.length + 8 + bodyLen
+      parts: [ftyp, moov, mdatHead].concat(data),
+      length: ftyp.length + moov.length + n
     };
   }
 
@@ -2851,7 +2938,7 @@ body.selmode .row .thumb{display:none;}
 
   /* 영상 하나 변환 (변환본은 IndexedDB vidfix: 키에 캐시) */
   function vidFixOne(e, vb, onPct){
-    return photoGet("vidfix:"+e.id).then(function(cached){
+    return photoGet("vidfix2:"+e.id).then(function(cached){
       if(cached && typeof cached==="object" && cached.size){
         return blobBytes(cached).then(function(b){
           return { blob:cached, out:b, changed:true, cached:true, srcBytes:(vb&&vb.size)||0 };
@@ -2861,7 +2948,7 @@ body.selmode .row .thumb{display:none;}
         if(!res.changed) return res;
         return blobBytes(res.blob).then(function(b){
           res.out=b;
-          try{ photoPut("vidfix:"+e.id, res.blob).catch(function(){}); }catch(err){}
+          try{ photoPut("vidfix2:"+e.id, res.blob).catch(function(){}); photoDel("vidfix:"+e.id).catch(function(){}); }catch(err){}
           return res;
         });
       });

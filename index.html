@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="app-version" content="field-log-31 · 2026-12-18 · 사진 유실 방지(저장 보호·백업)">
 <title>현장 기록</title>
 <style>
 :root{
@@ -168,6 +169,22 @@ button{font-family:inherit;}
 
 .status{font-size:12px; color:var(--muted); margin-top:6px; text-align:center;}
 
+.guardline{max-width:640px; margin:0 auto; display:flex; align-items:center; justify-content:center; gap:7px; flex-wrap:wrap; padding:7px 0 10px; font-size:12px; color:var(--muted); line-height:1.4;}
+.guardline .gdot{width:6px; height:6px; border-radius:50%; background:#2E9E5B; display:inline-block; flex:0 0 auto;}
+.guardline.off .gdot{background:#D98C00;}
+.guardline b{color:var(--ink); font-weight:700;}
+.guardline .gsep{opacity:.5;}
+.gbtn{border:1px solid var(--line); background:transparent; color:var(--ink); border-radius:14px; padding:5px 11px; font-size:12px; font-weight:600; font-family:inherit; cursor:pointer;}
+.gbtn.solid{background:var(--ink); border-color:var(--ink); color:var(--paper);}
+.alerts{max-width:640px; margin:0 auto; display:none; flex-direction:column; gap:6px; padding-bottom:10px;}
+.alertrow{display:flex; align-items:flex-start; gap:9px; border:1px solid rgba(217,140,0,.55); background:rgba(217,140,0,.10); border-radius:9px; padding:8px 10px; font-size:12px; line-height:1.45; color:var(--ink);}
+.alertrow.hot{border-color:rgba(224,36,28,.45); background:rgba(224,36,28,.08);}
+.alertrow .atext{flex:1; min-width:0;}
+.alertrow b{font-weight:700;}
+.thumb.lost{border-style:dashed; background:var(--accent-soft); display:flex; align-items:center; justify-content:center;}
+.lostph{font-size:10.5px; color:var(--accent); text-align:center; line-height:1.3; font-weight:700;}
+.lostnote{font-size:11.5px; color:var(--accent); margin-top:3px;}
+
 .selbar{display:none;}
 .selhead{max-width:640px; margin:0 auto 8px; display:flex; align-items:center; justify-content:space-between; gap:10px;}
 .selinfo{font-size:13px; color:var(--muted);}
@@ -256,6 +273,8 @@ body.selmode .row .thumb{display:none;}
   </div>
   <div class="folderbar" id="folders"></div>
   <div class="status" id="status"></div>
+  <div class="guardline" id="guard"></div>
+  <div class="alerts" id="alerts"></div>
 </header>
 
 <div class="wrap">
@@ -289,7 +308,7 @@ body.selmode .row .thumb{display:none;}
     <a id="selbtn" href="#">선택</a>
     <a class="main" href="prompt:현장 기록 페이지에 쌓인 사진과 메모로 보고서 정리해 줘">보고서</a>
     <a id="pptx" href="#">PPT</a>
-    <a id="txt" href="#">내보내기</a>
+    <a id="txt" href="#">백업</a>
   </div>
 </div>
 <div class="bar selbar">
@@ -443,8 +462,9 @@ body.selmode .row .thumb{display:none;}
   var adlBtn=$("autodl");
   var viewerEl=$("viewer"), vtrackEl=$("vtrack"), vcountEl=$("vcount");
 
-  var ADL_KEY="fl/autodl";
+  var ADL_KEY="fl/autodl", BK_KEY="fl/backups";
   var autoDl = (localStorage.getItem(ADL_KEY)==="1");
+  var persistState=false, persistKnown=false, lostIds={}, lostCount=0, bkBusy=false;
   var selMode=false, selIds={}, pickMode="move";
   var vlist=[], vidx=0, vURLs=[];
 
@@ -637,6 +657,7 @@ body.selmode .row .thumb{display:none;}
     navigator.storage.estimate().then(function(est){
       quotaInfo={ usage:est.usage||0, quota:est.quota||0 };
       updateStatus();
+      paintAlerts();
     }).catch(function(){});
   }
   function updateStatus(){
@@ -654,12 +675,190 @@ body.selmode .row .thumb{display:none;}
     statusEl.textContent=line;
     statusEl.title=line;
   }
+
+  /* ---------- 저장 보호(persist) · 저장공간 경고 · 백업 ---------- */
+  function backups(){ return readJSON(BK_KEY, {}) || {}; }
+  function bkKey(){ return (curFolder && curFolder!=="__NONE__") ? curFolder : "전체"; }
+  function bkOf(k){ return backups()[k] || null; }
+  function bkSave(rec){
+    try{ var m=backups(); m[rec.folder]=rec; writeJSON(BK_KEY, m); }catch(e){}
+  }
+  function isFileOpen(){
+    try{ return location.protocol==="file:"; }catch(e){ return false; }
+  }
+  function requestPersist(user){
+    var done=function(ok){
+      persistState=!!ok; persistKnown=true; paintGuard();
+      if(user){
+        if(ok) toast("저장 보호를 켰습니다 · 이제 브라우저가 사진을 비우지 않습니다");
+        else if(isFileOpen()) toast("파일로 연 화면에서는 저장 보호를 켤 수 없어요 · 백업으로 지켜 주세요");
+        else toast("아직 허용되지 않았어요 · 홈 화면에 추가한 뒤 다시 확인해 주세요");
+      }
+      return !!ok;
+    };
+    if(!(navigator.storage && navigator.storage.persist)) return Promise.resolve(done(false));
+    var p = (navigator.storage.persisted ? navigator.storage.persisted() : Promise.resolve(false))
+      .catch(function(){ return false; })
+      .then(function(already){
+        if(already) return true;
+        if(isFileOpen() && user) return false;
+        return navigator.storage.persist().catch(function(){ return false; });
+      });
+    return p.then(done, function(){ return done(false); });
+  }
+  function guardText(){
+    if(persistState) return "저장 보호 <b>켜짐</b>";
+    if(!persistKnown) return "저장 보호 확인 중…";
+    if(isFileOpen()) return "저장 보호 <b>꺼짐</b> · 파일로 연 화면이라 켤 수 없어요";
+    return "저장 보호 <b>꺼짐</b> · 브라우저가 사진을 비울 수 있어요";
+  }
+  function paintGuard(){
+    var g=$("guard"); if(!g) return;
+    g.innerHTML="";
+    g.className="guardline"+(persistState?"":" off");
+    var dot=document.createElement("span"); dot.className="gdot"; g.appendChild(dot);
+    var t=document.createElement("span"); t.innerHTML=guardText(); g.appendChild(t);
+    if(!persistState && persistKnown && !isFileOpen()){
+      var b=document.createElement("button"); b.type="button"; b.className="gbtn"; b.textContent="다시 확인";
+      b.addEventListener("click", function(){ requestPersist(true); });
+      g.appendChild(b);
+    }
+    var sep=document.createElement("span"); sep.className="gsep"; sep.textContent="·"; g.appendChild(sep);
+    var bk=bkOf(bkKey()), stale=0;
+    if(bk){
+      stale=filterByFolder(allEntries(), curFolder).filter(function(e){ return e.t>bk.at; }).length;
+    }
+    var bt=document.createElement("span");
+    bt.innerHTML = bk
+      ? ("백업 <b>"+fmt(bk.at)+"</b>"+(stale ? (" · 새 기록 "+stale+"건") : ""))
+      : "백업 <b>없음</b>";
+    g.appendChild(bt);
+    var bb=document.createElement("button"); bb.type="button"; bb.className="gbtn solid"; bb.textContent="지금 백업";
+    bb.addEventListener("click", function(){ doBackup(); });
+    g.appendChild(bb);
+  }
+  function paintAlerts(){
+    var box=$("alerts"); if(!box) return;
+    box.innerHTML="";
+    var add=function(html, label, fn){
+      var row=document.createElement("div"); row.className="alertrow hot";
+      var tx=document.createElement("div"); tx.className="atext"; tx.innerHTML=html; row.appendChild(tx);
+      if(label){
+        var b=document.createElement("button"); b.type="button"; b.className="gbtn"; b.textContent=label;
+        b.addEventListener("click", fn); row.appendChild(b);
+      }
+      box.appendChild(row);
+    };
+    if(quotaInfo && quotaInfo.quota){
+      var left=Math.max(0, quotaInfo.quota-quotaInfo.usage);
+      var ratio=quotaInfo.usage/quotaInfo.quota;
+      if(left < 300*1048576 || ratio >= 0.85){
+        add("<b>폰 저장공간이 거의 찼어요.</b> 남은 "+fmtSize(left)+" — 공간이 모자라면 브라우저가 사진을 지울 수 있습니다. 지금 백업해 두세요.", "백업", function(){ doBackup(); });
+      }
+    }
+    if(lostCount){
+      add("<b>사진 "+lostCount+"건이 저장소에서 사라졌습니다.</b> 메모와 목록은 남아 있습니다. 폰 저장공간이 부족하거나 브라우저 데이터를 정리할 때 생깁니다.", null, null);
+    } else if(persistKnown && !persistState && allEntries().length && !bkOf(bkKey())){
+      add("<b>아직 백업이 없습니다.</b> 이 화면은 브라우저 저장소를 쓰기 때문에 공간이 부족하면 사진이 지워질 수 있습니다. 폴더 단위로 한 번 받아 두세요.", "백업", function(){ doBackup(); });
+    }
+    box.style.display = box.children.length ? "flex" : "none";
+  }
+  function photoKeys(){
+    return db().then(function(d){
+      return new Promise(function(res){
+        var t=d.transaction("photos","readonly");
+        var q=t.objectStore("photos").getAllKeys();
+        q.onsuccess=function(){ res(q.result||[]); };
+        q.onerror=function(){ res(null); };
+      });
+    }).catch(function(){ return null; });
+  }
+  function scanMissing(){
+    return photoKeys().then(function(keys){
+      if(!keys) return 0;
+      var set={}; keys.forEach(function(k){ set[k]=1; });
+      lostIds={}; lostCount=0;
+      allEntries().forEach(function(e){
+        var ok;
+        if(e.type==="video") ok = !!set["vid:"+e.id];
+        else ok = (typeof e.img==="string" && e.img.indexOf("data:")===0) || !!set[e.id];
+        if(!ok){ lostIds[e.id]=1; lostCount++; }
+      });
+      return lostCount;
+    }).catch(function(){ return 0; });
+  }
+  function bkStamp(t){ var d=new Date(t);
+    return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate())+" "+pad(d.getHours())+":"+pad(d.getMinutes()); }
+  function backupFilesFor(e, skipVideo){
+    var out=[];
+    var addPhoto=function(url, dir){ if(url) out.push({ name:photoName(e, dir), data:dataUrlBytes(embedMeta(url, e)) }); };
+    if(e.type==="video"){
+      return photoGet("vid:"+e.id).then(function(b){
+        var jobs=[];
+        if(b && typeof b==="object" && !skipVideo){
+          var nm="동영상/동영상_"+fileStamp(e.t)+"_"+(e.folder||"기본")+"_"+(e.cat||"기록")+"_"+e.seq+"."+vidExt(b.type||"");
+          jobs.push(blobBytes(b).then(function(u8){ if(u8) out.push({ name:nm, data:u8 }); }));
+        }
+        jobs.push((e.thumb ? Promise.resolve(e.thumb) : photoGet("th:"+e.id)).then(function(t){ addPhoto(t, "사진"); }));
+        return Promise.all(jobs).then(function(){ return out; });
+      });
+    }
+    var pMain=e.img ? Promise.resolve(e.img) : photoGet(e.id);
+    var pTh=e.thumb ? Promise.resolve(e.thumb) : photoGet("th:"+e.id);
+    var pRaw=photoGet("raw:"+e.id);
+    return Promise.all([pMain, pTh, pRaw]).then(function(p){
+      addPhoto(p[0]||p[2], "사진");
+      addPhoto(p[2], "원본");
+      return out;
+    });
+  }
+  function doBackup(){
+    if(bkBusy){ toast("백업 파일을 만드는 중이에요"); return; }
+    var view=filterByFolder(allEntries(), curFolder);
+    if(!view.length){ toast("백업할 기록이 없어요"); return; }
+    bkBusy=true;
+    toast("백업 파일 만드는 중… "+view.length+"건");
+    setTimeout(function(){
+      var enc=new TextEncoder();
+      var sorted=view.slice().sort(function(a,b){ return a.seq-b.seq; });
+      var folderKey=bkKey();
+      var at=Date.now();
+      var vids=sorted.filter(function(e){ return e.type==="video"; });
+      var vidBytes=vids.reduce(function(a,e){ return a+(e.size||0); }, 0);
+      var skipVideo=vidBytes > 400*1048576;
+      var head="현장 기록 백업"+(folderKey!=="전체"?" — "+folderKey:"")+" / "+sorted.length+"건\n백업 시각: "+bkStamp(at)+"\n\n";
+      if(skipVideo) head+="※ 영상 "+vids.length+"건("+fmtSize(vidBytes)+")은 용량이 커서 이번 백업에서 빠졌습니다. 기록을 열어 '영상 저장'으로 하나씩 받아 주세요.\n\n";
+      var lines=sorted.map(function(e){
+        return "#"+e.seq+"  "+fmt(e.t)+"  [분류: "+(e.cat||"-")+"]"+(e.folder?"  [폴더: "+e.folder+"]":"")+(e.type==="video"?"  [동영상 "+fmtDur(e.dur)+(e.size?" · "+fmtSize(e.size):"")+"]":"")+"\n"+(e.memo||"");
+      });
+      var files=[{ name:"메모.txt", data:enc.encode(head+lines.join("\n\n---\n\n")) }];
+      files.push({ name:"기록목록.json", data:enc.encode(JSON.stringify({
+        app:"현장 기록", backupAt:at, folder:folderKey, count:sorted.length,
+        entries:sorted.map(function(e){
+          return { id:e.id, seq:e.seq, t:e.t, type:e.type||"photo", folder:e.folder||"", cat:e.cat||"", memo:e.memo||"", dur:e.dur||0, size:e.size||0 };
+        })
+      }, null, 2)) });
+      var tasks=sorted.map(function(e){ return backupFilesFor(e, skipVideo); });
+      Promise.all(tasks).then(function(lists){
+        lists.forEach(function(fs){ fs.forEach(function(f){ files.push(f); }); });
+        var name="현장기록_백업_"+folderKey+"_"+fileStamp(at)+".zip";
+        var blob=zipMake(files);
+        saveBlob(blob, name);
+        bkSave({ at:at, folder:folderKey, count:sorted.length, files:files.length, bytes:blob.size, skippedVideos:skipVideo?vidBytes:0 });
+        bkBusy=false;
+        render();
+        toast(sorted.length+"건 · 백업 파일을 폰 다운로드 폴더로 내려받습니다"+(skipVideo?" (영상은 용량이 커서 제외)":""));
+      }).catch(function(){ bkBusy=false; toast("백업 파일을 만들지 못했어요"); });
+    }, 60);
+  }
   function render(){
     var es=allEntries();
     var view = filterByFolder(es, curFolder);
     countEl.textContent=es.length;
     updateStatus();
     refreshQuota();
+    paintGuard();
+    paintAlerts();
     if(selinfoEl) selinfoEl.textContent=Object.keys(selIds).length+"건 선택";
     var selAllBtn=$("selall");
     if(selAllBtn){
@@ -674,15 +873,21 @@ body.selmode .row .thumb{display:none;}
       row.className="row"+(selIds[e.id]?" sel":""); row.setAttribute("data-id", e.id);
       var ck=document.createElement("div"); ck.className="check"+(selIds[e.id]?" on":"");
       var idx=document.createElement("div"); idx.className="idx"; idx.textContent="#"+e.seq;
-      var th=document.createElement("div"); th.className="thumb";
-      var im=document.createElement("img"); im.alt=""; im.loading="lazy";
-      loadThumbInto(im, e);
-      th.appendChild(im);
-      if(e.type==="video"){
-        var play=document.createElement("div"); play.className="play"; play.textContent="▶";
-        th.appendChild(play);
-        var dg=document.createElement("div"); dg.className="dbadge"; dg.textContent=fmtDur(e.dur);
-        th.appendChild(dg);
+      var lost=!!lostIds[e.id];
+      var th=document.createElement("div"); th.className="thumb"+(lost?" lost":"");
+      if(lost){
+        var ph=document.createElement("div"); ph.className="lostph"; ph.textContent=(e.type==="video"?"영상":"사진")+" 없음";
+        th.appendChild(ph);
+      } else {
+        var im=document.createElement("img"); im.alt=""; im.loading="lazy";
+        loadThumbInto(im, e);
+        th.appendChild(im);
+        if(e.type==="video"){
+          var play=document.createElement("div"); play.className="play"; play.textContent="▶";
+          th.appendChild(play);
+          var dg=document.createElement("div"); dg.className="dbadge"; dg.textContent=fmtDur(e.dur);
+          th.appendChild(dg);
+        }
       }
       var body=document.createElement("div"); body.className="body";
       var tl=document.createElement("div"); tl.className="tagline";
@@ -694,6 +899,10 @@ body.selmode .row .thumb{display:none;}
       var t=document.createElement("div"); t.className="time";
       t.textContent=fmt(e.t)+(e.type==="video" ? "  ·  동영상 "+fmtDur(e.dur)+(e.size?" · "+fmtSize(e.size):"") : "");
       body.appendChild(t);
+      if(lost){
+        var ln=document.createElement("div"); ln.className="lostnote"; ln.textContent="사진 파일이 사라졌습니다 · 메모만 남음";
+        body.appendChild(ln);
+      }
       row.appendChild(ck); row.appendChild(idx); row.appendChild(th); row.appendChild(body);
       listEl.appendChild(row);
     });
@@ -1272,6 +1481,7 @@ body.selmode .row .thumb{display:none;}
     var all=allEntries();
     vlist = filterByFolder(all, curFolder);
     if(!vlist.length) return;
+    if(lostIds[id]) toast("이 기록의 사진은 저장소에서 사라졌습니다 · 메모만 남아 있어요");
     var idx=0;
     vlist.forEach(function(e,i){ if(e.id===id) idx=i; });
     buildViewer(idx);
@@ -3346,50 +3556,17 @@ body.selmode .row .thumb{display:none;}
 
   $("txt").addEventListener("click", function(ev){
     ev.preventDefault();
-    var es=allEntries();
-    var view = filterByFolder(es, curFolder);
-    if(!view.length){ toast("내보낼 기록이 없어요"); return; }
-    toast("사진과 메모를 묶는 중…");
-    setTimeout(function(){
-      var enc=new TextEncoder();
-      var sorted=view.slice().sort(function(a,b){ return a.seq-b.seq; });
-      var head="현장 기록"+(curFolder?" — "+curFolder:"")+" / "+sorted.length+"건\n\n";
-      var lines=sorted.map(function(e){
-        return "#"+e.seq+"  "+fmt(e.t)+"  [분류: "+(e.cat||"-")+"]"+(e.folder?"  [폴더: "+e.folder+"]":"")+(e.type==="video"?"  [동영상 "+fmtDur(e.dur)+(e.size?" · "+fmtSize(e.size):"")+"]":"")+"\n"+(e.memo||"");
-      });
-      var files=[{ name:"메모.txt", data:enc.encode(head+lines.join("\n\n---\n\n")+(function(){
-        var vc=sorted.filter(function(e){ return e.type==="video"; }).length;
-        return vc ? ("\n\n※ 동영상 "+vc+"건은 영상 파일 대신 첫 프레임 썸네일로 들어 있습니다. 영상 원본은 앱에서 기록을 열고 '영상 저장'을 누르거나 PPT로 받으세요.") : "";
-      })()) }];
-      var tasks=sorted.map(function(e){
-        if(e.type==="video"){
-          var pV = e.thumb ? Promise.resolve(e.thumb) : photoGet("th:"+e.id);
-          return Promise.all([pV, Promise.resolve("")]);
-        }
-        var pMain = e.img ? Promise.resolve(e.img) : photoGet(e.id).then(function(d){ return d||e.thumb||""; });
-        var pRaw = photoGet("raw:"+e.id);
-        return Promise.all([pMain, pRaw]);
-      });
-      Promise.all(tasks).then(function(pairs){
-        pairs.forEach(function(pair,i){
-          var u=pair[0], r=pair[1]||u;
-          var isVid=!!(sorted[i] && sorted[i].type==="video");
-          if(u) files.push({ name:photoName(sorted[i],"사진"), data:dataUrlBytes(embedMeta(u, sorted[i])) });
-          if(r && !isVid) files.push({ name:photoName(sorted[i],"원본"), data:dataUrlBytes(embedMeta(r, sorted[i])) });
-        });
-        var name="현장기록_"+fileStamp(Date.now())+".zip";
-        try{ saveBlob(zipMake(files), name); toast(sorted.length+"건 · 표시본+원본+메모를 내보냈습니다"); }
-        catch(err){ toast("내보내지 못했어요"); }
-      });
-    }, 60);
+    doBackup();
   });
 
   /* ---------- boot ---------- */
   curFolder = sessionGet(CUR_KEY) || "";
   var fs=folders();
   if(curFolder && curFolder!=="__NONE__" && !fs.some(function(f){ return f.name===curFolder; })) curFolder="";
-  renderFolders(); paintAutoDl(); render();
+  renderFolders(); paintAutoDl(); render(); paintGuard();
+  requestPersist(false);
   db().catch(function(){});
+  scanMissing().then(function(n){ paintAlerts(); if(n) render(); });
 })();
 </script>
 </body>

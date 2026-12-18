@@ -1,0 +1,36 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.skkim84.fieldlog'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'com.skkim84.fieldlog'
+        minSdk 29
+        targetSdk 35
+        versionCode 31
+        versionName '31'
+    }
+
+    buildTypes {
+        debug {
+            // 서명: AGP 가 만드는 debug 키로 충분하다(설치용).
+        }
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}

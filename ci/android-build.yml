@@ -1,0 +1,62 @@
+name: android-apk
+
+on:
+  push:
+    paths:
+      - 'android/**'
+      - 'index.html'
+      - '.github/workflows/android.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install SDK platform
+        run: sdkmanager --install "platforms;android-35" "build-tools;35.0.0" > /dev/null
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Put the app page into assets
+        run: |
+          mkdir -p android/app/src/main/assets
+          cp index.html android/app/src/main/assets/index.html
+          ls -la android/app/src/main/assets
+
+      - name: Build debug APK
+        working-directory: android
+        run: gradle assembleDebug --no-daemon --stacktrace
+
+      - name: Show APK
+        run: ls -la android/app/build/outputs/apk/debug/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: field-log-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Publish APK to Releases
+        if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk field-log.apk
+          NOTES="현장 기록 설치 파일 (버전 31 · $(date +%Y-%m-%d)). 사진·영상은 앱 내부 저장소에 파일로 저장됩니다."
+          gh release view apk-latest > /dev/null 2>&1 || gh release create apk-latest --title "현장 기록 APK" --notes "$NOTES" --latest
+          gh release upload apk-latest field-log.apk --clobber
+          gh release edit apk-latest --notes "$NOTES" > /dev/null || true
+          echo "https://github.com/${{ github.repository }}/releases/latest/download/field-log.apk"

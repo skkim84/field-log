@@ -1,0 +1,14 @@
+# 빌드 결과·도구
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/app/src/main/assets/index.html
+
+# GitHub App 에 workflows 권한이 없어 .github/workflows 로는 올릴 수 없다.
+# 빌드 워크플로는 ci/android-build.yml 에 두었고, 권한이 생기면
+# .github/workflows/android.yml 로 복사해 옮기면 된다.
+.github/workflows/android.yml
+
+# 테스트 산출물
+work/

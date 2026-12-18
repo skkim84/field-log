@@ -184,6 +184,8 @@ button{font-family:inherit;}
 .thumb.lost{border-style:dashed; background:var(--accent-soft); display:flex; align-items:center; justify-content:center;}
 .lostph{font-size:10.5px; color:var(--accent); text-align:center; line-height:1.3; font-weight:700;}
 .lostnote{font-size:11.5px; color:var(--accent); margin-top:3px;}
+.thumb.nothumb{background:var(--card); display:flex; align-items:center; justify-content:center;}
+.thumb.nothumb::after{content:"▶"; font-size:22px; color:var(--muted);}
 
 .selbar{display:none;}
 .selhead{max-width:640px; margin:0 auto 8px; display:flex; align-items:center; justify-content:space-between; gap:10px;}
@@ -463,6 +465,7 @@ body.selmode .row .thumb{display:none;}
   var viewerEl=$("viewer"), vtrackEl=$("vtrack"), vcountEl=$("vcount");
 
   var ADL_KEY="fl/autodl", BK_KEY="fl/backups";
+  var NATIVE=!!document.querySelector('meta[name="fl-native"]');
   var autoDl = (localStorage.getItem(ADL_KEY)==="1");
   var persistState=false, persistKnown=false, lostIds={}, lostCount=0, bkBusy=false;
   var selMode=false, selIds={}, pickMode="move";
@@ -492,7 +495,56 @@ body.selmode .row .thumb{display:none;}
     });
     return dbp;
   }
+  /* 안드로이드 앱(WebView)에서는 사진·영상을 브라우저 저장소 대신 앱 내부 저장소의 실제 파일로 둔다.
+     페이지는 앱 안의 작은 로컬 서버(http://127.0.0.1)에서 열리고, 아래 주소로 파일을 주고받는다. */
+  function nativeSrc(key){ return "/p?key="+encodeURIComponent(key); }
+  function blobToDataUrl(b){
+    return new Promise(function(res, rej){
+      try{
+        var r=new FileReader();
+        r.onload=function(){ res(r.result); };
+        r.onerror=function(){ rej(r.error||new Error("read")); };
+        r.readAsDataURL(b);
+      }catch(e){ rej(e); }
+    });
+  }
+  function dataUrlToBytes(url){
+    var m=/^data:([^;,]+)?(;base64)?,([\s\S]*)$/.exec(String(url||""));
+    if(!m) return null;
+    var bin = m[2] ? atob(m[3]) : decodeURIComponent(m[3]);
+    var u=new Uint8Array(bin.length);
+    for(var i=0;i<bin.length;i++) u[i]=bin.charCodeAt(i);
+    return { mime:m[1]||"application/octet-stream", bytes:u };
+  }
+  function nativePut(key, data){
+    var body=data, mime="application/octet-stream";
+    if(typeof data==="string"){
+      var p=dataUrlToBytes(data);
+      if(!p) return Promise.reject(new Error("data"));
+      body=p.bytes; mime=p.mime;
+    } else if(data && typeof data==="object"){
+      mime=data.type||mime;
+    } else {
+      return Promise.reject(new Error("empty"));
+    }
+    return fetch("/api/file?key="+encodeURIComponent(key)+"&mime="+encodeURIComponent(mime), {method:"POST", body:body})
+      .then(function(r){ if(!r.ok) throw new Error("put"); lastInfoAt=0; return true; });
+  }
+  function nativeGet(key){
+    return fetch(nativeSrc(key)).then(function(r){
+      if(!r.ok) return "";
+      var type=(r.headers.get("Content-Type")||"");
+      return r.blob().then(function(b){
+        if(type.indexOf("image/")===0 || type.indexOf("application/octet")===0) return blobToDataUrl(b);
+        return b;
+      });
+    }).catch(function(){ return ""; });
+  }
+  function nativeDel(key){
+    return fetch("/api/file?key="+encodeURIComponent(key), {method:"DELETE"}).then(function(){ lastInfoAt=0; }).catch(function(){});
+  }
   function photoPut(id, data){
+    if(NATIVE) return nativePut(id, data);
     return db().then(function(d){
       return new Promise(function(res, rej){
         var t=d.transaction("photos","readwrite");
@@ -504,6 +556,7 @@ body.selmode .row .thumb{display:none;}
     });
   }
   function photoGet(id){
+    if(NATIVE) return nativeGet(id);
     return db().then(function(d){
       return new Promise(function(res){
         var t=d.transaction("photos","readonly");
@@ -514,6 +567,7 @@ body.selmode .row .thumb{display:none;}
     }).catch(function(){ return ""; });
   }
   function photoDel(id){
+    if(NATIVE){ nativeDel(id); return; }
     db().then(function(d){
       var t=d.transaction("photos","readwrite");
       t.objectStore("photos").delete(id);
@@ -569,6 +623,16 @@ body.selmode .row .thumb{display:none;}
     return es.filter(function(e){ return e.folder===fld; });
   }
   function loadThumbInto(im, e){
+    if(NATIVE){
+      im.src=nativeSrc(e.type==="video" ? ("th:"+e.id) : e.id);
+      im.onerror=function(){
+        if(this.dataset.fb) return;
+        this.dataset.fb="1";
+        if(e.type==="video"){ this.style.display="none"; if(this.parentNode) this.parentNode.classList.add("nothumb"); return; }
+        this.src=nativeSrc("th:"+e.id);
+      };
+      return;
+    }
     var src=e.thumb||e.img;
     if(src){ im.src=src; return; }
     photoGet("th:"+e.id).then(function(t){
@@ -666,7 +730,13 @@ body.selmode .row .thumb{display:none;}
     var view=filterByFolder(es, curFolder);
     var head = (curFolder==="__NONE__") ? ("폴더 없음 "+view.length+"건") : (curFolder ? (curFolder+" "+view.length+"건") : ("전체 "+es.length+"건"));
     var line = head+" · 전체 "+es.length+"건";
-    if(quotaInfo && quotaInfo.quota){
+    if(NATIVE){
+      if(nativeInfo && typeof nativeInfo.bytes==="number"){
+        line += " · 내부 저장소 "+fmtSize(nativeInfo.bytes)+(typeof nativeInfo.free==="number" ? (" · 폰 남음 "+fmtSize(nativeInfo.free)) : "");
+      } else {
+        line += " · 사진·영상은 앱 내부 저장소에 저장됩니다";
+      }
+    } else if(quotaInfo && quotaInfo.quota){
       var left=Math.max(0, quotaInfo.quota-quotaInfo.usage);
       line += " · 저장 "+fmtSize(quotaInfo.usage)+" / 한도 "+fmtSize(quotaInfo.quota)+" (남음 "+fmtSize(left)+")";
     } else {
@@ -707,6 +777,7 @@ body.selmode .row .thumb{display:none;}
     return p.then(done, function(){ return done(false); });
   }
   function guardText(){
+    if(NATIVE) return "사진·영상은 <b>앱 내부 저장소</b>에 저장됩니다";
     if(persistState) return "저장 보호 <b>켜짐</b>";
     if(!persistKnown) return "저장 보호 확인 중…";
     if(isFileOpen()) return "저장 보호 <b>꺼짐</b> · 파일로 연 화면이라 켤 수 없어요";
@@ -718,7 +789,7 @@ body.selmode .row .thumb{display:none;}
     g.className="guardline"+(persistState?"":" off");
     var dot=document.createElement("span"); dot.className="gdot"; g.appendChild(dot);
     var t=document.createElement("span"); t.innerHTML=guardText(); g.appendChild(t);
-    if(!persistState && persistKnown && !isFileOpen()){
+    if(!persistState && persistKnown && !isFileOpen() && !NATIVE){
       var b=document.createElement("button"); b.type="button"; b.className="gbtn"; b.textContent="다시 확인";
       b.addEventListener("click", function(){ requestPersist(true); });
       g.appendChild(b);
@@ -749,7 +820,11 @@ body.selmode .row .thumb{display:none;}
       }
       box.appendChild(row);
     };
-    if(quotaInfo && quotaInfo.quota){
+    if(NATIVE){
+      if(nativeInfo && typeof nativeInfo.free==="number" && nativeInfo.free < 300*1048576){
+        add("<b>폰 저장공간이 거의 찼어요.</b> 남은 "+fmtSize(nativeInfo.free)+" — 사진을 더 찍기 어려울 수 있으니 필요한 기록을 백업하거나 정리해 주세요.", "백업", function(){ doBackup(); });
+      }
+    } else if(quotaInfo && quotaInfo.quota){
       var left=Math.max(0, quotaInfo.quota-quotaInfo.usage);
       var ratio=quotaInfo.usage/quotaInfo.quota;
       if(left < 300*1048576 || ratio >= 0.85){
@@ -758,12 +833,16 @@ body.selmode .row .thumb{display:none;}
     }
     if(lostCount){
       add("<b>사진 "+lostCount+"건이 저장소에서 사라졌습니다.</b> 메모와 목록은 남아 있습니다. 폰 저장공간이 부족하거나 브라우저 데이터를 정리할 때 생깁니다.", null, null);
-    } else if(persistKnown && !persistState && allEntries().length && !bkOf(bkKey())){
+    } else if(persistKnown && !persistState && !NATIVE && allEntries().length && !bkOf(bkKey())){
       add("<b>아직 백업이 없습니다.</b> 이 화면은 브라우저 저장소를 쓰기 때문에 공간이 부족하면 사진이 지워질 수 있습니다. 폴더 단위로 한 번 받아 두세요.", "백업", function(){ doBackup(); });
     }
     box.style.display = box.children.length ? "flex" : "none";
   }
   function photoKeys(){
+    if(NATIVE){
+      return fetch("/api/keys").then(function(r){ return r.ok?r.json():null; })
+        .then(function(a){ return Array.isArray(a)?a:null; }).catch(function(){ return null; });
+    }
     return db().then(function(d){
       return new Promise(function(res){
         var t=d.transaction("photos","readonly");
@@ -851,12 +930,68 @@ body.selmode .row .thumb{display:none;}
       }).catch(function(){ bkBusy=false; toast("백업 파일을 만들지 못했어요"); });
     }, 60);
   }
+  /* ---------- 앱 내부 저장소: 메모·폴더 메타를 파일로도 남긴다 ---------- */
+  var nativeInfo=null, lastInfoAt=0;
+  function mirrorMeta(){
+    if(!NATIVE) return;
+    clearTimeout(mirrorMeta._t);
+    mirrorMeta._t=setTimeout(function(){
+      var out={};
+      try{
+        for(var i=0;i<localStorage.length;i++){
+          var k=localStorage.key(i);
+          if(k && k.indexOf("fl/")===0) out[k]=localStorage.getItem(k);
+        }
+      }catch(e){ return; }
+      if(!Object.keys(out).length) return;   /* 통째로 빈 값으로 덮어쓰지 않는다 */
+      fetch("/api/meta", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(out)}).catch(function(){});
+    }, 400);
+  }
+  function nativeRestore(){
+    if(!NATIVE) return Promise.resolve(false);
+    return fetch("/api/meta").then(function(r){ return r.ok ? r.json() : null; }).then(function(o){
+      if(!o) return false;
+      var has=false;
+      try{
+        for(var i=0;i<localStorage.length;i++){
+          var k=localStorage.key(i);
+          if(k && k.indexOf("fl/e/")===0){ has=true; break; }
+        }
+      }catch(e){}
+      if(has) return false;
+      var n=0;
+      Object.keys(o).forEach(function(k){
+        if(k.indexOf("fl/")!==0) return;
+        try{ localStorage.setItem(k, o[k]); n++; }catch(e){}
+      });
+      return n>0;
+    }).catch(function(){ return false; });
+  }
+  function refreshNativeInfo(){
+    if(!NATIVE) return;
+    var now=Date.now();
+    if(now-lastInfoAt<5000) return;
+    lastInfoAt=now;
+    fetch("/api/info").then(function(r){ return r.ok ? r.json() : null; }).then(function(j){
+      if(!j) return;
+      nativeInfo=j; updateStatus(); paintAlerts();
+    }).catch(function(){});
+  }
+  if(NATIVE){
+    try{
+      var _lsSet=Storage.prototype.setItem, _lsRem=Storage.prototype.removeItem, _lsClr=Storage.prototype.clear;
+      Storage.prototype.setItem=function(k,v){ _lsSet.call(this,k,v); if(this===localStorage && String(k).indexOf("fl/")===0) mirrorMeta(); };
+      Storage.prototype.removeItem=function(k){ _lsRem.call(this,k); if(this===localStorage && String(k).indexOf("fl/")===0) mirrorMeta(); };
+      Storage.prototype.clear=function(){ _lsClr.call(this); mirrorMeta(); };
+    }catch(e){}
+  }
   function render(){
     var es=allEntries();
     var view = filterByFolder(es, curFolder);
     countEl.textContent=es.length;
     updateStatus();
     refreshQuota();
+    refreshNativeInfo();
     paintGuard();
     paintAlerts();
     if(selinfoEl) selinfoEl.textContent=Object.keys(selIds).length+"건 선택";
@@ -1208,6 +1343,11 @@ body.selmode .row .thumb{display:none;}
     if(entry.thumb){ prevVid.poster=entry.thumb; } else { try{ prevVid.removeAttribute("poster"); }catch(e){} }
     vidMetaEl.style.display="block";
     vidMetaEl.textContent=videoMetaText(entry);
+    if(NATIVE){
+      prevVid.src=nativeSrc("vid:"+entry.id);
+      try{ prevVid.load(); }catch(e){}
+      return;
+    }
     if(entry.vidUrl){ prevVid.src=entry.vidUrl; try{ prevVid.load(); }catch(e){} return; }
     photoGet("vid:"+entry.id).then(function(b){
       if(!draft || draft.id!==entry.id) return;
@@ -1244,7 +1384,7 @@ body.selmode .row .thumb{display:none;}
       prevVid.style.display="none";
       try{ prevVid.pause(); }catch(e){}
       if(vidMetaEl){ vidMetaEl.style.display="none"; vidMetaEl.textContent=""; }
-      var first=entry.img||entry.thumb;
+      var first=entry.img||entry.thumb||(NATIVE ? nativeSrc(entry.id) : "");
       prevEl.src=first;
       loadCanvas(first, autoZoom ? openZoom : null, (hasSt && entry.rawImg) ? entry.strokes : null);
     }
@@ -1457,10 +1597,7 @@ body.selmode .row .thumb{display:none;}
       return;
     }
     var data = embedMeta(cv.toDataURL("image/jpeg",0.9), draft);
-    var a=document.createElement("a");
-    a.href=data;
-    a.download="현장_"+draft.seq+"_"+(draft.cat||"기록")+".jpg";
-    document.body.appendChild(a); a.click(); a.remove();
+    saveBlob(new Blob([dataUrlBytes(data)], { type:"image/jpeg" }), "현장_"+draft.seq+"_"+(draft.cat||"기록")+".jpg");
     toast("사진을 저장합니다");
   });
 
@@ -1502,6 +1639,7 @@ body.selmode .row .thumb{display:none;}
         if(pageIdx===startIdx) vd.setAttribute("data-auto","1");
         if(e.thumb) vd.poster=e.thumb;
         (function(node, id){
+          if(NATIVE){ node.src=nativeSrc("vid:"+id); return; }
           photoGet("vid:"+id).then(function(b){
             if(!(b && typeof b==="object")) return;
             try{
@@ -1519,7 +1657,7 @@ body.selmode .row .thumb{display:none;}
         var im=document.createElement("img"); im.alt=""; im.loading="lazy";
         loadThumbInto(im, e);
         box.appendChild(im);
-        if(!e.img){
+        if(!e.img && !NATIVE){
           (function(node, id){
             photoGet(id).then(function(d){ if(d) node.src=d; });
           })(im, e.id);
@@ -1855,6 +1993,15 @@ body.selmode .row .thumb{display:none;}
     return (dir||"사진")+"/"+kind+"_"+fileStamp(e.t)+"_"+(e.folder||"기본")+"_"+(e.cat||"기록")+"_"+e.seq+tail+".jpg";
   }
   function saveBlob(blob, name){
+    if(NATIVE){
+      fetch("/api/export?name="+encodeURIComponent(name), {method:"POST", body:blob})
+        .then(function(r){ return r.ok?r.json():null; })
+        .then(function(j){
+          if(j && j.ok) toast("폰 다운로드 폴더에 저장했습니다 · "+name);
+          else toast("파일을 저장하지 못했어요");
+        }).catch(function(){ toast("파일을 저장하지 못했어요"); });
+      return;
+    }
     var url=URL.createObjectURL(blob);
     var a=document.createElement("a");
     a.href=url; a.download=name;
@@ -3564,9 +3711,16 @@ body.selmode .row .thumb{display:none;}
   var fs=folders();
   if(curFolder && curFolder!=="__NONE__" && !fs.some(function(f){ return f.name===curFolder; })) curFolder="";
   renderFolders(); paintAutoDl(); render(); paintGuard();
-  requestPersist(false);
-  db().catch(function(){});
+  if(!NATIVE){ requestPersist(false); db().catch(function(){}); }
   scanMissing().then(function(n){ paintAlerts(); if(n) render(); });
+  if(NATIVE){
+    nativeRestore().then(function(restored){
+      if(restored){ renderFolders(); render(); }
+      mirrorMeta();
+      scanMissing().then(function(){ paintAlerts(); render(); });
+    });
+    refreshNativeInfo();
+  }
 })();
 </script>
 </body>

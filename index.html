@@ -1458,7 +1458,8 @@ body.selmode .row .thumb{display:none;}
           loadCanvas(r, null, entry.strokes);
         } else if(data){
           prevEl.src=data;
-          loadCanvas(data);
+          /* 원본(raw) 파일이 없어도 기록에 남은 획(표시)을 그대로 올려서 보인다 */
+          loadCanvas(data, null, hasSt ? entry.strokes : null);
         }
       });
     }
@@ -1511,8 +1512,8 @@ body.selmode .row .thumb{display:none;}
       var curRec=readJSON(PREFIX+d.id, null);
       if(curRec){
         var ns=normStrokes(strokes, cv.width, cv.height);
-        if(ns.length) curRec.strokes=ns; else delete curRec.strokes;
-        d.strokes=ns;
+        if(ns.length) curRec.strokes=ns; else if(editTouched) delete curRec.strokes;
+        d.strokes=ns.length?ns:(curRec.strokes||ns);
         try{ writeJSON(PREFIX+d.id, curRec); }catch(e){}
       }
       photoPut("th:"+d.id, tNow).catch(function(){});

@@ -2,6 +2,11 @@ plugins {
     id 'com.android.application'
 }
 
+// 서명 키는 저장소 밖(워크스페이스 keys/)에 둔다. 없으면 AGP 기본 debug 키를 쓴다.
+// 같은 키로 계속 서명해야 폰에서 앱을 지우지 않고 덮어 설치(업데이트)할 수 있다.
+def ksPath = System.getenv("FL_KEYSTORE") ?: "/workspace/keystores/fieldlog.jks"
+def ksFile = new File(ksPath)
+
 android {
     namespace 'com.skkim84.fieldlog'
     compileSdk 35
@@ -14,13 +19,24 @@ android {
         versionName '31'
     }
 
+    signingConfigs {
+        if (ksFile.exists()) {
+            stable {
+                storeFile ksFile
+                storePassword System.getenv("FL_STORE_PASS") ?: "android"
+                keyAlias System.getenv("FL_KEY_ALIAS") ?: "androiddebugkey"
+                keyPassword System.getenv("FL_KEY_PASS") ?: "android"
+            }
+        }
+    }
+
     buildTypes {
         debug {
-            // 서명: AGP 가 만드는 debug 키로 충분하다(설치용).
+            if (ksFile.exists()) signingConfig signingConfigs.stable
         }
         release {
             minifyEnabled false
-            signingConfig signingConfigs.debug
+            if (ksFile.exists()) signingConfig signingConfigs.stable
         }
     }
 

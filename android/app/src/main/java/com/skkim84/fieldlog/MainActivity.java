@@ -169,9 +169,19 @@ public class MainActivity extends Activity {
         if (requestCode == REQ_CAPTURE) {
             Uri out = pendingCapture;
             pendingCapture = null;
+            Uri picked = null;
+            if (data != null && data.getData() != null) picked = data.getData();
             Uri[] result = null;
-            if (resultCode == RESULT_OK && out != null) {
-                result = new Uri[]{out};
+            if (resultCode == RESULT_OK) {
+                if (picked != null) {
+                    // 카메라가 자기 URI 로 돌려준 경우(EXTRA_OUTPUT 을 무시한 앱)
+                    result = new Uri[]{picked};
+                    if (out != null && !out.equals(picked)) {
+                        try { getContentResolver().delete(out, null, null); } catch (Exception ignored) { }
+                    }
+                } else if (out != null) {
+                    result = new Uri[]{out};
+                }
             } else if (out != null) {
                 try { getContentResolver().delete(out, null, null); } catch (Exception ignored) { }
             }

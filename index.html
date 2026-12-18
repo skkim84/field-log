@@ -984,6 +984,22 @@ body.selmode .row .thumb{display:none;}
       Storage.prototype.removeItem=function(k){ _lsRem.call(this,k); if(this===localStorage && String(k).indexOf("fl/")===0) mirrorMeta(); };
       Storage.prototype.clear=function(){ _lsClr.call(this); mirrorMeta(); };
     }catch(e){}
+    var flushMeta=function(){
+      try{
+        clearTimeout(mirrorMeta._t);
+        var out={};
+        for(var i=0;i<localStorage.length;i++){
+          var k=localStorage.key(i);
+          if(k && k.indexOf("fl/")===0) out[k]=localStorage.getItem(k);
+        }
+        if(!Object.keys(out).length) return;
+        var body=JSON.stringify(out);
+        if(navigator.sendBeacon && navigator.sendBeacon("/api/meta", new Blob([body], {type:"application/json"}))) return;
+        fetch("/api/meta", {method:"POST", headers:{"Content-Type":"application/json"}, body:body, keepalive:true}).catch(function(){});
+      }catch(e){}
+    };
+    window.addEventListener("pagehide", flushMeta);
+    document.addEventListener("visibilitychange", function(){ if(document.visibilityState==="hidden") flushMeta(); });
   }
   function render(){
     var es=allEntries();

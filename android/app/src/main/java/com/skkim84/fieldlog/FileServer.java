@@ -251,8 +251,8 @@ public class FileServer {
                 String key = qs.containsKey("key") ? qs.get("key") : "";
                 String mime = qs.containsKey("mime") ? qs.get("mime") : "application/octet-stream";
                 if (key.isEmpty()) { sendJson(out, 400, new JSONObject().put("ok", false), null); return; }
-                putFile(key, mime, in, len);
-                sendJson(out, 200, new JSONObject().put("ok", true).put("size", len), null);
+                long written = putFile(key, mime, in, len);
+                sendJson(out, 200, new JSONObject().put("ok", true).put("size", written), null);
                 return;
             }
             if (path.equals("/api/meta")) {
@@ -299,7 +299,7 @@ public class FileServer {
 
     /* ---------- files ---------- */
 
-    private void putFile(String key, String mime, InputStream in, int len) throws Exception {
+    private long putFile(String key, String mime, InputStream in, int len) throws Exception {
         String fname = safe(key) + "." + extFor(mime);
         File tmp = new File(photosDir, fname + ".part");
         try (FileOutputStream fo = new FileOutputStream(tmp)) { copyN(in, fo, len); }
@@ -315,6 +315,7 @@ public class FileServer {
             //noinspection ResultOfMethodCallIgnored
             tmp.delete();
         }
+        long written = dst.length();
         synchronized (lock) {
             JSONObject old = manifest.optJSONObject(key);
             if (old != null) {
@@ -324,9 +325,10 @@ public class FileServer {
                     new File(photosDir, of).delete();
                 }
             }
-            manifest.put(key, new JSONObject().put("f", fname).put("m", mime).put("s", dst.length()));
+            manifest.put(key, new JSONObject().put("f", fname).put("m", mime).put("s", written));
         }
         saveManifest();
+        return written;
     }
 
     private void deleteFile(String key) {

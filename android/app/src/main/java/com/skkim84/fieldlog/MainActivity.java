@@ -13,6 +13,7 @@ import android.view.ViewGroup;
 import android.webkit.ConsoleMessage;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -70,7 +71,15 @@ public class MainActivity extends Activity {
         }
         WebView.setWebContentsDebuggingEnabled(true);
 
-        web.setWebViewClient(new WebViewClient());
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                Uri u = request.getUrl();
+                String s = u == null ? "" : u.toString();
+                // 앱 안의 페이지(127.0.0.1)만 연다. prompt:·intent: 같은 링크로 오류 화면이 뜨지 않게 막는다.
+                return !(s.startsWith("http://127.0.0.1:") || s.startsWith("http://localhost:"));
+            }
+        });
         web.setWebChromeClient(new WebChromeClient() {
             @Override
             public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> cb, FileChooserParams params) {
@@ -192,11 +201,18 @@ public class MainActivity extends Activity {
 
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
-        if (keyCode == KeyEvent.KEYCODE_BACK) {
-            if (web != null && web.canGoBack()) {
-                web.goBack();
-                return true;
-            }
+        if (keyCode == KeyEvent.KEYCODE_BACK && web != null) {
+            final WebView w = web;
+            // 열려 있는 편집·보기 창을 먼저 닫는다(웹의 window.__flBack). 다 닫혔으면 앱을 닫는다.
+            w.evaluateJavascript("(window.__flBack && window.__flBack()) ? '1' : '0'", new ValueCallback<String>() {
+                @Override
+                public void onReceiveValue(String value) {
+                    if (value == null || !value.contains("1")) {
+                        if (w.canGoBack()) w.goBack(); else MainActivity.super.onBackPressed();
+                    }
+                }
+            });
+            return true;
         }
         return super.onKeyDown(keyCode, event);
     }

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="app-version" content="field-log-32 · 2026-12-18 · 손글씨(표시) 저장 수정·앱 기능 일치">
+<meta name="app-version" content="field-log-33 · 2026-12-20 · 상위·하위 폴더·폴더 이동/합치기·PPTX 제목에 폴더 경로">
 <title>현장 기록</title>
 <style>
 :root{
@@ -55,6 +55,24 @@ h1{
 }
 .fchip.on{background:var(--ink); border-color:var(--ink); color:var(--paper); font-weight:600;}
 .fchip.add{border-style:dashed; color:var(--accent); border-color:var(--accent);}
+.crumbs{max-width:640px; margin:0 auto; display:none; align-items:center; gap:4px; overflow-x:auto; padding:0 0 9px; font-size:12.5px; -webkit-overflow-scrolling:touch;}
+.crumbs::-webkit-scrollbar{display:none;}
+.crumb{flex:0 0 auto; border:0; background:transparent; color:var(--muted); font-size:12.5px; font-weight:600; padding:4px 7px; border-radius:8px; cursor:pointer; font-family:inherit; white-space:nowrap;}
+.crumb.cur{color:var(--ink); font-weight:700; background:var(--accent-soft); cursor:default;}
+.crumb.add{color:var(--accent); border:1px dashed var(--accent); padding:3px 9px;}
+.csep{flex:0 0 auto; color:var(--line); font-weight:700;}
+.subfolders{display:none; flex-direction:column; gap:7px; margin:12px 0 4px;}
+.sfcard{display:flex; align-items:center; gap:11px; padding:9px 11px; border:1px solid var(--line); border-radius:12px; background:var(--card); cursor:pointer;}
+.sfcard:active{background:var(--accent-soft);}
+.sfcard .fcard-th{flex-basis:46px; width:46px; height:42px; font-size:19px; margin-top:2px;}
+.sfcard .fcard-name{font-size:14.5px;}
+.sfarrow{flex:0 0 auto; color:var(--muted); font-size:22px; line-height:1; padding-left:2px;}
+.chips.wrap{flex-wrap:wrap; overflow:visible;}
+.picklist{display:flex; flex-direction:column; gap:6px; max-height:52vh; overflow-y:auto; padding-bottom:2px;}
+.picklist .chip{text-align:left; white-space:normal; line-height:1.35; padding:11px 14px;}
+.picklist .chip .psub{display:block; font-size:11px; opacity:.72; margin-top:2px; font-weight:500;}
+.flocinfo,.fhint{font-size:12.5px; color:var(--muted); margin:4px 0 8px; line-height:1.45;}
+.fhint b,.flocinfo b{color:var(--ink);}
 
 .shoot{padding:20px 0 4px; display:flex; flex-direction:column; align-items:center; gap:9px;}
 .shutter{
@@ -274,6 +292,7 @@ body.selmode .row .thumb{display:none;}
     </div>
   </div>
   <div class="folderbar" id="folders"></div>
+  <div class="crumbs" id="crumbs"></div>
   <div class="status" id="status"></div>
   <div class="guardline" id="guard"></div>
   <div class="alerts" id="alerts"></div>
@@ -298,6 +317,7 @@ body.selmode .row .thumb{display:none;}
     <input type="file" id="vgal" accept="video/*" hidden>
   </div>
 
+  <div class="subfolders" id="subfolders"></div>
   <div class="list" id="list"></div>
   <div class="empty" id="empty">
     <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="12" cy="12" r="3.4"/><path d="M3 9h2M19 9h2"/></svg>
@@ -355,10 +375,12 @@ body.selmode .row .thumb{display:none;}
 </div>
 
 <!-- folder sheet -->
-<div class="sheet" id="fsheet">
+<div class="sheet front" id="fsheet">
   <div class="panel">
     <div class="grab"></div>
     <div class="label" style="margin-top:0">새 폴더</div>
+    <div class="flocinfo" id="flocinfo">최상위 폴더에 만듭니다</div>
+    <div class="chips wrap" id="fparentchips" style="margin-bottom:8px"></div>
     <input type="text" id="fname" placeholder="예: 텐트 샘플 검수, 공장 A라인">
     <div class="actions">
       <button class="btn" id="fcancel" type="button">취소</button>
@@ -416,9 +438,37 @@ body.selmode .row .thumb{display:none;}
       <button class="btn" id="feditcancel" type="button">닫기</button>
       <button class="btn primary" id="feditsave" type="button">이름 저장</button>
     </div>
+    <div class="fhint" id="feditloc"></div>
     <div class="stack-acts">
+      <button class="btn" id="feditaddsub" type="button">+ 이 폴더 아래에 하위 폴더 만들기</button>
+      <button class="btn" id="feditmove" type="button">다른 폴더로 이동…</button>
+      <button class="btn" id="feditroot" type="button">최상위로 빼기</button>
+      <button class="btn" id="feditmerge" type="button">다른 폴더에 합치기…</button>
       <button class="btn danger" id="feditdel" type="button">이 폴더 삭제…</button>
     </div>
+  </div>
+</div>
+
+<!-- folder target picker sheet (move / merge) -->
+<div class="sheet front" id="fpicksheet">
+  <div class="panel">
+    <div class="grab"></div>
+    <div class="label" style="margin-top:0" id="fpicktitle">폴더 선택</div>
+    <div class="fhint" id="fpickhint"></div>
+    <div class="picklist" id="fpicklist"></div>
+    <div class="actions">
+      <button class="btn" id="fpickcancel" type="button">취소</button>
+    </div>
+  </div>
+</div>
+
+<!-- folder merge confirm sheet -->
+<div class="sheet front" id="fmergesheet">
+  <div class="panel">
+    <div class="grab"></div>
+    <div class="label" style="margin-top:0" id="fmergetitle">폴더 합치기</div>
+    <div class="flocinfo" id="fmergedesc" style="margin-top:6px"></div>
+    <div class="stack-acts" id="fmergeacts"></div>
   </div>
 </div>
 
@@ -437,7 +487,7 @@ body.selmode .row .thumb{display:none;}
   <div class="panel">
     <div class="grab"></div>
     <div class="label" style="margin-top:0" id="ptitle">폴더로 이동</div>
-    <div class="chips" id="pchips"></div>
+    <div class="picklist" id="pchips"></div>
     <div class="actions">
       <button class="btn" id="pcancel" type="button">취소</button>
     </div>
@@ -484,6 +534,103 @@ body.selmode .row .thumb{display:none;}
 
   function cats(){ var c=readJSON(CATS_KEY,null); return (c&&c.length)?c:DEFAULT_CATS.slice(); }
   function folders(){ return readJSON(FOLD_KEY, []); }
+
+  /* ---------- folder hierarchy helpers ----------
+     폴더는 {id, name, parentId} 이고 최상위는 parentId 가 없거나 null 이다.
+     예전 데이터(e.folder = 폴더 이름, parentId 없음)도 그대로 최상위 폴더로 동작한다.
+     기록은 e.folder(이름)와 e.folderId(폴더 id)를 함께 가지고, 예전 기록은 이름으로 폴더를 찾는다. */
+  function folderById(id){
+    if(!id) return null;
+    var fs=folders();
+    for(var i=0;i<fs.length;i++) if(String(fs[i].id)===String(id)) return fs[i];
+    return null;
+  }
+  function folderParentId(f){ return (f && f.parentId) ? String(f.parentId) : ""; }
+  function childFolders(pid){
+    pid=pid?String(pid):"";
+    return folders().filter(function(f){ return folderParentId(f)===pid; });
+  }
+  function pathFolders(id){
+    var out=[], seen={}, f=folderById(id);
+    while(f && !seen[String(f.id)]){
+      seen[String(f.id)]=1; out.unshift(f);
+      f=folderParentId(f) ? folderById(f.parentId) : null;
+    }
+    return out;
+  }
+  function folderPath(id, sep){
+    return pathFolders(id).map(function(f){ return f.name; }).join(sep||" > ");
+  }
+  function allFoldersTreeOrder(){
+    var out=[];
+    (function walk(pid){
+      childFolders(pid).forEach(function(f){ out.push(f); walk(String(f.id)); });
+    })("");
+    return out;
+  }
+  function descendantIds(id){
+    var out={}, fs=folders();
+    if(!id) return out;
+    var stack=[String(id)];
+    while(stack.length){
+      var cur=stack.pop();
+      if(out[cur]) continue;
+      out[cur]=1;
+      fs.forEach(function(f){ if(folderParentId(f)===cur) stack.push(String(f.id)); });
+    }
+    return out;
+  }
+  function isSelfOrDescendant(targetId, folderId){
+    if(!targetId || !folderId) return false;
+    return String(targetId)===String(folderId) || !!descendantIds(folderId)[String(targetId)];
+  }
+  function folderTreeOrder(fid){
+    var out=[];
+    (function walk(id){
+      var f=folderById(id); if(!f) return;
+      out.push(f);
+      childFolders(f.id).forEach(function(c){ walk(String(c.id)); });
+    })(fid);
+    return out;
+  }
+  function entryFolderId(e){
+    if(!e || !e.folder) return "";
+    if(e.folderId){ var f=folderById(e.folderId); if(f) return String(f.id); }
+    var fs=folders();
+    for(var i=0;i<fs.length;i++) if(fs[i].name===e.folder) return String(fs[i].id);
+    return "";
+  }
+  function entryFolderLabel(e){
+    var id=entryFolderId(e);
+    if(id) return folderPath(id, " > ");
+    return (e && e.folder) ? e.folder : "";
+  }
+  function normFolderRef(fld){
+    if(!fld) return "";
+    if(fld==="__NONE__") return "__NONE__";
+    if(folderById(fld)) return String(fld);
+    var fs=folders();
+    for(var i=0;i<fs.length;i++) if(fs[i].name===fld) return String(fs[i].id);
+    return "";
+  }
+  function curFolderObj(){ return (curFolder && curFolder!=="__NONE__") ? folderById(curFolder) : null; }
+  function subtreeEntries(es, fid){
+    var ids=descendantIds(fid);
+    return es.filter(function(e){ var id=entryFolderId(e); return !!id && !!ids[id]; });
+  }
+  function orderedEntriesInSubtree(es, fid){
+    var out=[];
+    folderTreeOrder(fid).forEach(function(f){
+      es.filter(function(e){ return entryFolderId(e)===String(f.id); })
+        .sort(function(a,b){ return a.seq-b.seq; })
+        .forEach(function(e){ out.push(e); });
+    });
+    return out;
+  }
+  function entryPptxTitle(e){
+    var id=entryFolderId(e);
+    return id ? folderPath(id, " ") : "현장 기록";
+  }
 
   /* ---------- photo store (the phone's own storage) ---------- */
   var dbp=null;
@@ -637,28 +784,84 @@ body.selmode .row .thumb{display:none;}
     clearTimeout(toast._t); toast._t=setTimeout(function(){ toastEl.classList.remove("on"); },1800); }
 
   /* ---------- render ---------- */
+  function navigateFolder(val){
+    curFolder=val||"";
+    sessionSet(CUR_KEY, curFolder);
+    renderFolders(); render();
+    try{ window.scrollTo(0,0); }catch(e){}
+  }
   function renderFolders(){
     foldersEl.innerHTML="";
     var mk=function(label,val,cls){
       var b=document.createElement("button");
       b.type="button"; b.className="fchip"+(cls?" "+cls:"")+(curFolder===val?" on":"");
       b.textContent=label;
-      b.addEventListener("click", function(){ curFolder=val; sessionSet(CUR_KEY,val); renderFolders(); render(); });
+      b.addEventListener("click", function(){ navigateFolder(val); });
       foldersEl.appendChild(b);
     };
     mk("전체","","");
-    folders().forEach(function(f){ mk(f.name, f.name, ""); });
-    var noneCnt=allEntries().filter(function(e){ return !e.folder; }).length;
+    childFolders("").forEach(function(f){ mk(f.name, String(f.id), ""); });
+    var noneCnt=allEntries().filter(function(e){ return !entryFolderId(e); }).length;
     if(noneCnt) mk("폴더 없음","__NONE__","");
     var add=document.createElement("button");
     add.type="button"; add.className="fchip add"; add.textContent="+ 폴더";
-    add.addEventListener("click", openFolderSheet);
+    add.addEventListener("click", function(){ openFolderSheet(""); });
     foldersEl.appendChild(add);
   }
+  function renderCrumbs(){
+    var el=$("crumbs"); if(!el) return;
+    el.innerHTML="";
+    if(!curFolder){ el.style.display="none"; return; }
+    el.style.display="flex";
+    var add=function(label,val,cur,cls,fn){
+      var b=document.createElement("button"); b.type="button";
+      b.className="crumb"+(cur?" cur":"")+(cls?" "+cls:"");
+      b.textContent=label;
+      b.addEventListener("click", function(){ if(cur) return; if(fn) fn(); else navigateFolder(val); });
+      el.appendChild(b);
+    };
+    var sep=function(){ var s=document.createElement("span"); s.className="csep"; s.textContent="›"; el.appendChild(s); };
+    add("전체","",false,"",null);
+    if(curFolder==="__NONE__"){ sep(); add("폴더 없음","__NONE__",true,"",null); return; }
+    var path=pathFolders(curFolder);
+    if(!path.length){ el.style.display="none"; return; }
+    path.forEach(function(f,i){ sep(); add(f.name, String(f.id), i===path.length-1, "", null); });
+    sep();
+    add("+ 하위 폴더", "", false, "add", function(){ openFolderSheet(curFolder); });
+  }
+  function renderSubfolders(es){
+    var box=$("subfolders"); if(!box) return;
+    box.innerHTML="";
+    var cf=curFolderObj();
+    if(!cf){ box.style.display="none"; return; }
+    var kids=childFolders(cf.id);
+    if(!kids.length){ box.style.display="none"; return; }
+    box.style.display="flex";
+    kids.forEach(function(f){
+      var ids=descendantIds(f.id);
+      var list=es.filter(function(e){ var id=entryFolderId(e); return !!id && !!ids[id]; });
+      var direct=es.filter(function(e){ return entryFolderId(e)===String(f.id); });
+      var card=document.createElement("div"); card.className="sfcard";
+      var th=document.createElement("div"); th.className="fcard-th";
+      if(list.length){ var im=document.createElement("img"); im.alt=""; loadThumbInto(im, list[0]); th.appendChild(im); }
+      else th.textContent="📁";
+      var bd=document.createElement("div"); bd.className="fcard-body";
+      var nm=document.createElement("div"); nm.className="fcard-name"; nm.textContent="📁 "+f.name;
+      var ct=document.createElement("div"); ct.className="fcard-cnt";
+      var nk=childFolders(f.id).length;
+      ct.textContent=list.length+"건"+(nk?(" · 하위 폴더 "+nk+"개 · 직접 "+direct.length+"건"):"");
+      bd.appendChild(nm); bd.appendChild(ct);
+      var arrow=document.createElement("div"); arrow.className="sfarrow"; arrow.textContent="›";
+      card.appendChild(th); card.appendChild(bd); card.appendChild(arrow);
+      card.addEventListener("click", function(){ navigateFolder(String(f.id)); });
+      box.appendChild(card);
+    });
+  }
   function filterByFolder(es, fld){
+    fld=normFolderRef(fld);
     if(!fld) return es;
-    if(fld==="__NONE__") return es.filter(function(e){ return !e.folder; });
-    return es.filter(function(e){ return e.folder===fld; });
+    if(fld==="__NONE__") return es.filter(function(e){ return !entryFolderId(e); });
+    return es.filter(function(e){ return entryFolderId(e)===fld; });
   }
   function loadThumbInto(im, e){
     if(NATIVE){
@@ -767,7 +970,9 @@ body.selmode .row .thumb{display:none;}
     var statusEl=$("status"); if(!statusEl) return;
     var es=allEntries();
     var view=filterByFolder(es, curFolder);
-    var head = (curFolder==="__NONE__") ? ("폴더 없음 "+view.length+"건") : (curFolder ? (curFolder+" "+view.length+"건") : ("전체 "+es.length+"건"));
+    var cf=curFolderObj();
+    var kids=cf ? childFolders(cf.id).length : 0;
+    var head = (curFolder==="__NONE__") ? ("폴더 없음 "+view.length+"건") : (cf ? (folderPath(cf.id," > ")+" "+view.length+"건"+(kids?" · 하위 폴더 "+kids+"개":"")) : ("전체 "+es.length+"건"));
     var line = head+" · 전체 "+es.length+"건";
     if(NATIVE){
       if(nativeInfo && typeof nativeInfo.bytes==="number"){
@@ -787,7 +992,12 @@ body.selmode .row .thumb{display:none;}
 
   /* ---------- 저장 보호(persist) · 저장공간 경고 · 백업 ---------- */
   function backups(){ return readJSON(BK_KEY, {}) || {}; }
-  function bkKey(){ return (curFolder && curFolder!=="__NONE__") ? curFolder : "전체"; }
+  function bkKey(){
+    var f=curFolderObj();
+    if(f) return folderPath(f.id,"_");
+    if(curFolder==="__NONE__") return "폴더없음";
+    return "전체";
+  }
   function bkOf(k){ return backups()[k] || null; }
   function bkSave(rec){
     try{ var m=backups(); m[rec.folder]=rec; writeJSON(BK_KEY, m); }catch(e){}
@@ -836,7 +1046,8 @@ body.selmode .row .thumb{display:none;}
     var sep=document.createElement("span"); sep.className="gsep"; sep.textContent="·"; g.appendChild(sep);
     var bk=bkOf(bkKey()), stale=0;
     if(bk){
-      stale=filterByFolder(allEntries(), curFolder).filter(function(e){ return e.t>bk.at; }).length;
+      var _bkList = curFolderObj() ? subtreeEntries(allEntries(), curFolder) : filterByFolder(allEntries(), curFolder);
+      stale=_bkList.filter(function(e){ return e.t>bk.at; }).length;
     }
     var bt=document.createElement("span");
     bt.innerHTML = bk
@@ -914,7 +1125,7 @@ body.selmode .row .thumb{display:none;}
       return photoGet("vid:"+e.id).then(function(b){
         var jobs=[];
         if(b && typeof b==="object" && !skipVideo){
-          var nm="동영상/동영상_"+fileStamp(e.t)+"_"+(e.folder||"기본")+"_"+(e.cat||"기록")+"_"+e.seq+"."+vidExt(b.type||"");
+          var nm="동영상/동영상_"+fileStamp(e.t)+"_"+folderFileSafe(e)+"_"+(e.cat||"기록")+"_"+e.seq+"."+vidExt(b.type||"");
           jobs.push(blobBytes(b).then(function(u8){ if(u8) out.push({ name:nm, data:u8 }); }));
         }
         jobs.push((e.thumb ? Promise.resolve(e.thumb) : photoGet("th:"+e.id)).then(function(t){ addPhoto(t, "사진"); }));
@@ -932,13 +1143,15 @@ body.selmode .row .thumb{display:none;}
   }
   function doBackup(){
     if(bkBusy){ toast("백업 파일을 만드는 중이에요"); return; }
-    var view=filterByFolder(allEntries(), curFolder);
+    var esAll=allEntries();
+    var cf=curFolderObj();
+    var view=cf ? orderedEntriesInSubtree(esAll, cf.id) : filterByFolder(esAll, curFolder);
     if(!view.length){ toast("백업할 기록이 없어요"); return; }
     bkBusy=true;
     toast("백업 파일 만드는 중… "+view.length+"건");
     setTimeout(function(){
       var enc=new TextEncoder();
-      var sorted=view.slice().sort(function(a,b){ return a.seq-b.seq; });
+      var sorted=cf ? view.slice() : view.slice().sort(function(a,b){ return a.seq-b.seq; });
       var folderKey=bkKey();
       var at=Date.now();
       var vids=sorted.filter(function(e){ return e.type==="video"; });
@@ -947,13 +1160,16 @@ body.selmode .row .thumb{display:none;}
       var head="현장 기록 백업"+(folderKey!=="전체"?" — "+folderKey:"")+" / "+sorted.length+"건\n백업 시각: "+bkStamp(at)+"\n\n";
       if(skipVideo) head+="※ 영상 "+vids.length+"건("+fmtSize(vidBytes)+")은 용량이 커서 이번 백업에서 빠졌습니다. 기록을 열어 '영상 저장'으로 하나씩 받아 주세요.\n\n";
       var lines=sorted.map(function(e){
-        return "#"+e.seq+"  "+fmt(e.t)+"  [분류: "+(e.cat||"-")+"]"+(e.folder?"  [폴더: "+e.folder+"]":"")+(e.type==="video"?"  [동영상 "+fmtDur(e.dur)+(e.size?" · "+fmtSize(e.size):"")+"]":"")+"\n"+(e.memo||"");
+        var lbl=entryFolderLabel(e);
+        return "#"+e.seq+"  "+fmt(e.t)+"  [분류: "+(e.cat||"-")+"]"+(lbl?"  [폴더: "+lbl+"]":"")+(e.type==="video"?"  [동영상 "+fmtDur(e.dur)+(e.size?" · "+fmtSize(e.size):"")+"]":"")+"\n"+(e.memo||"");
       });
       var files=[{ name:"메모.txt", data:enc.encode(head+lines.join("\n\n---\n\n")) }];
+      var foldersSnap=folders().map(function(f){ return { id:String(f.id), name:f.name, parentId:(f.parentId?String(f.parentId):null) }; });
       files.push({ name:"기록목록.json", data:enc.encode(JSON.stringify({
-        app:"현장 기록", backupAt:at, folder:folderKey, count:sorted.length,
+        app:"현장 기록", backupAt:at, folder:folderKey, folderId:(cf?String(cf.id):null), count:sorted.length,
+        folders:foldersSnap,
         entries:sorted.map(function(e){
-          return { id:e.id, seq:e.seq, t:e.t, type:e.type||"photo", folder:e.folder||"", cat:e.cat||"", memo:e.memo||"", dur:e.dur||0, size:e.size||0 };
+          return { id:e.id, seq:e.seq, t:e.t, type:e.type||"photo", folder:e.folder||"", folderId:entryFolderId(e)||"", folderPath:entryFolderLabel(e), cat:e.cat||"", memo:e.memo||"", dur:e.dur||0, size:e.size||0 };
         })
       }, null, 2)) });
       var tasks=sorted.map(function(e){ return backupFilesFor(e, skipVideo); });
@@ -1049,6 +1265,10 @@ body.selmode .row .thumb{display:none;}
     refreshNativeInfo();
     paintGuard();
     paintAlerts();
+    renderCrumbs();
+    renderSubfolders(es);
+    var subBox=$("subfolders");
+    var hasKids=!!(subBox && subBox.style.display!=="none" && subBox.children.length);
     if(selinfoEl) selinfoEl.textContent=Object.keys(selIds).length+"건 선택";
     var selAllBtn=$("selall");
     if(selAllBtn){
@@ -1057,7 +1277,7 @@ body.selmode .row .thumb{display:none;}
       selAllBtn.classList.toggle("on", allPicked);
     }
     listEl.innerHTML="";
-    emptyEl.style.display=view.length?"none":"block";
+    emptyEl.style.display=(view.length||hasKids)?"none":"block";
     view.forEach(function(e){
       var row=document.createElement("div");
       row.className="row"+(selIds[e.id]?" sel":""); row.setAttribute("data-id", e.id);
@@ -1082,7 +1302,8 @@ body.selmode .row .thumb{display:none;}
       var body=document.createElement("div"); body.className="body";
       var tl=document.createElement("div"); tl.className="tagline";
       if(e.cat){ var c=document.createElement("span"); c.className="cat"; c.textContent=e.cat; tl.appendChild(c); }
-      if(e.folder){ var f=document.createElement("span"); f.className="fld"; f.textContent=e.folder; tl.appendChild(f); }
+      var flabel=entryFolderLabel(e);
+      if(flabel){ var f=document.createElement("span"); f.className="fld"; f.textContent=flabel; tl.appendChild(f); }
       if(tl.children.length) body.appendChild(tl);
       var m=document.createElement("p"); m.className="memo"+(e.memo?"":" empty");
       m.textContent=e.memo||"메모 없음"; body.appendChild(m);
@@ -1548,8 +1769,10 @@ body.selmode .row .thumb{display:none;}
       toastEl.classList.remove("on");
       var id=String(Date.now())+Math.floor(Math.random()*1000);
       var t=Date.now();
-      var fld=(curFolder && curFolder!=="__NONE__") ? curFolder : "";
-      var rec={ id:id, seq:nextSeq(), t:t, folder:fld, cat:"", memo:"" };
+      var cf=curFolderObj();
+      var fld=cf?cf.name:"";
+      var fldId=cf?String(cf.id):"";
+      var rec={ id:id, seq:nextSeq(), t:t, folder:fld, folderId:fldId, cat:"", memo:"" };
       var fullMeta=embedMeta(res.img, rec);
       try{ writeJSON(PREFIX+id, rec); }catch(e){}
       photoPut("th:"+id, res.thumb).then(function(){ render(); }, function(){});
@@ -1557,7 +1780,7 @@ body.selmode .row .thumb{display:none;}
       render();
       toast("자동 저장됨 · 표시 후 완료를 눌러 주세요");
       openEditor({
-        id:id, seq:rec.seq, t:t, folder:fld, cat:"", memo:"",
+        id:id, seq:rec.seq, t:t, folder:fld, folderId:fldId, cat:"", memo:"",
         img:res.img, rawImg:res.img, thumb:res.thumb, isNew:false, justTaken:true
       }, true);
     }).catch(function(){ toast("사진을 불러오지 못했어요"); });
@@ -1569,13 +1792,15 @@ body.selmode .row .thumb{display:none;}
     var f=ev.target.files&&ev.target.files[0];
     try{ ev.target.value=""; }catch(e){}
     if(!f) return;
-    var fld=(curFolder && curFolder!=="__NONE__") ? curFolder : "";
+    var cfV=curFolderObj();
+    var fld=cfV?cfV.name:"";
+    var fldIdV=cfV?String(cfV.id):"";
     toast("영상 불러오는 중…");
     readVideoInfo(f).then(function(info){
       toastEl.classList.remove("on");
       var id=String(Date.now())+Math.floor(Math.random()*1000);
       var t=Date.now();
-      var rec={ id:id, seq:nextSeq(), t:t, folder:fld, cat:"", memo:"", type:"video",
+      var rec={ id:id, seq:nextSeq(), t:t, folder:fld, folderId:fldIdV, cat:"", memo:"", type:"video",
         dur:Math.round(info.dur*10)/10, size:f.size };
       if(info.thumb) rec.thumb=info.thumb;
       try{ writeJSON(PREFIX+id, rec); }
@@ -1585,7 +1810,7 @@ body.selmode .row .thumb{display:none;}
       if(info.thumb) photoPut("th:"+id, info.thumb).catch(function(){});
       render();
       toast("자동 저장됨 · 메모를 적고 저장을 눌러 주세요");
-      openEditor({ id:id, seq:rec.seq, t:t, folder:fld, cat:"", memo:"", type:"video",
+      openEditor({ id:id, seq:rec.seq, t:t, folder:fld, folderId:fldIdV, cat:"", memo:"", type:"video",
         dur:rec.dur, size:rec.size, thumb:info.thumb, isNew:false, justTaken:true }, false);
     }).catch(function(){ toastEl.classList.remove("on"); toast("영상을 불러오지 못했어요"); });
   }
@@ -1607,6 +1832,8 @@ body.selmode .row .thumb{display:none;}
     rec.id=e.id; rec.seq=e.seq||rec.seq; rec.t=e.t||rec.t;
     rec.type="video";
     rec.folder=e.folder||"";
+    var vfid=e.folderId||entryFolderId(e)||"";
+    if(vfid) rec.folderId=String(vfid); else delete rec.folderId;
     rec.cat=e.cat||"";
     rec.memo=e.memo||"";
     rec.dur=(typeof e.dur==="number")?e.dur:rec.dur;
@@ -1652,6 +1879,8 @@ body.selmode .row .thumb{display:none;}
     var isNew=!!e.isNew;
     var outThumb = makeThumb(cv);
     var rec={ id:e.id, seq:e.seq, t:e.t, folder:e.folder||"", cat:e.cat||"", memo:e.memo };
+    var pfid=e.folderId||entryFolderId(e)||"";
+    if(pfid) rec.folderId=String(pfid);
     var ns=normStrokes(strokes, cv.width, cv.height);
     if(ns.length) rec.strokes=ns;
     if(isNew) rec.seq=nextSeq();
@@ -1829,7 +2058,8 @@ body.selmode .row .thumb{display:none;}
       var meta=document.createElement("div"); meta.className="vmeta";
       var tl=document.createElement("div"); tl.className="tagline";
       if(e.cat){ var c=document.createElement("span"); c.className="cat"; c.textContent=e.cat; tl.appendChild(c); }
-      if(e.folder){ var f=document.createElement("span"); f.className="fld"; f.textContent=e.folder; tl.appendChild(f); }
+      var flabel=entryFolderLabel(e);
+      if(flabel){ var f=document.createElement("span"); f.className="fld"; f.textContent=flabel; tl.appendChild(f); }
       if(tl.children.length) meta.appendChild(tl);
       var m=document.createElement("p"); m.className="vmemo"+(e.memo?"":" empty");
       m.textContent=e.memo||"메모 없음"; meta.appendChild(m);
@@ -1922,26 +2152,36 @@ body.selmode .row .thumb{display:none;}
     if(!Object.keys(selIds).length){ toast("먼저 기록을 골라 주세요"); return; }
     ptitleEl.textContent = (mode==="move"?"어느 폴더로 옮길까요":"어느 폴더에 복사할까요")+" · "+Object.keys(selIds).length+"건";
     pchipsEl.innerHTML="";
-    var opts=[{name:"", label:"폴더 없음"}];
-    folders().forEach(function(f){ opts.push({name:f.name, label:f.name}); });
-    opts.forEach(function(o){
-      var b=document.createElement("button"); b.type="button"; b.className="chip"+(curFolder===o.name?" on":"");
-      b.textContent=o.label;
-      b.addEventListener("click", function(){ applyPick(o.name); });
+    var cf=curFolderObj();
+    var addOpt=function(label, sub, val){
+      var b=document.createElement("button"); b.type="button";
+      var isOn = (cf && String(cf.id)===val) || (!cf && val==="");
+      b.className="chip pick"+(isOn?" on":"");
+      var t=document.createElement("span"); t.textContent=label; b.appendChild(t);
+      if(sub){ var s=document.createElement("span"); s.className="psub"; s.textContent=sub; b.appendChild(s); }
+      b.addEventListener("click", function(){ applyPick(val); });
       pchipsEl.appendChild(b);
+    };
+    addOpt("폴더 없음", "분류 없음 (최상위)", "");
+    allFoldersTreeOrder().forEach(function(f){
+      var depth=pathFolders(f.id).length;
+      addOpt((depth>1?Array(depth).join("  ")+"↳ ":"")+f.name, folderPath(f.id," > "), String(f.id));
     });
     psheet.classList.add("on");
   }
   $("pcancel").addEventListener("click", function(){ psheet.classList.remove("on"); });
   psheet.addEventListener("click", function(ev){ if(ev.target===psheet) psheet.classList.remove("on"); });
-  function applyPick(folder){
+  function applyPick(folderId){
+    var f=folderId ? folderById(folderId) : null;
+    var folderName=f?f.name:"";
+    var folderIdStr=f?String(f.id):"";
     var list=selList(), n=0;
     list.forEach(function(e){
       try{
         if(pickMode==="move"){
-          e.folder=folder; writeJSON(PREFIX+e.id, e); n++;
+          e.folder=folderName; e.folderId=folderIdStr; writeJSON(PREFIX+e.id, e); n++;
         } else {
-          var c={ id:String(Date.now())+Math.floor(Math.random()*100000), seq:nextSeq(), t:e.t, folder:folder, cat:e.cat||"", memo:e.memo||"", thumb:e.thumb };
+          var c={ id:String(Date.now())+Math.floor(Math.random()*100000), seq:nextSeq(), t:e.t, folder:folderName, folderId:folderIdStr, cat:e.cat||"", memo:e.memo||"", thumb:e.thumb };
           if(e.type==="video"){ c.type="video"; c.dur=e.dur; c.size=e.size; }
           if(e.strokes && e.strokes.length){ c.strokes=e.strokes; }
           if(e.img){ c.img=e.img; }
@@ -1974,14 +2214,37 @@ body.selmode .row .thumb{display:none;}
   });
 
   /* ---------- folders ---------- */
-  function openFolderSheet(){
+  var createParentId="";
+  function renderFparentChips(){
+    var box=$("fparentchips"); if(!box) return;
+    box.innerHTML="";
+    var add=function(label,val){
+      var b=document.createElement("button"); b.type="button";
+      b.className="chip"+(String(createParentId||"")===String(val)?" on":"");
+      b.textContent=label;
+      b.addEventListener("click", function(){ createParentId=val; renderFparentChips(); });
+      box.appendChild(b);
+    };
+    add("최상위", "");
+    allFoldersTreeOrder().forEach(function(f){ add(folderPath(f.id," > "), String(f.id)); });
+    var info=$("flocinfo");
+    if(info) info.textContent = createParentId ? ("'"+folderPath(createParentId," > ")+"' 폴더 안에 만듭니다") : "최상위 폴더에 만듭니다";
+  }
+  function openFolderSheet(parentId){
+    if(parentId===undefined){
+      var cf=curFolderObj();
+      createParentId=cf?String(cf.id):"";
+    } else {
+      createParentId=(parentId && folderById(parentId))?String(parentId):"";
+    }
     fnameEl.value="";
+    renderFparentChips();
     flistEl.innerHTML="";
-    var fs=folders();
-    if(!fs.length){ flistEl.innerHTML='<span style="font-size:12px;color:var(--muted)">아직 폴더가 없어요</span>'; }
-    fs.forEach(function(f){
+    var order=allFoldersTreeOrder();
+    if(!order.length){ flistEl.innerHTML='<span style="font-size:12px;color:var(--muted)">아직 폴더가 없어요</span>'; }
+    order.forEach(function(f){
       var b=document.createElement("button");
-      b.type="button"; b.className="chip"; b.textContent=f.name+" ✕";
+      b.type="button"; b.className="chip"; b.textContent=folderPath(f.id," > ")+" ✕";
       b.addEventListener("click", function(){
         openFolderDeleteSheet(f);
       });
@@ -1993,13 +2256,15 @@ body.selmode .row .thumb{display:none;}
   $("fadd").addEventListener("click", function(){
     var n=fnameEl.value.trim();
     if(!n){ toast("이름을 적어 주세요"); return; }
+    var parentId=createParentId && folderById(createParentId) ? String(createParentId) : "";
     var fs=folders();
-    if(fs.some(function(f){ return f.name===n; })){ toast("같은 이름이 있어요"); return; }
-    fs.push({ id:String(Date.now()), name:n });
+    if(fs.some(function(f){ return f.name===n && folderParentId(f)===parentId; })){ toast("같은 위치에 같은 이름의 폴더가 있어요"); return; }
+    var nf={ id:String(Date.now())+Math.floor(Math.random()*1000), name:n, parentId:parentId||null };
+    fs.push(nf);
     writeJSON(FOLD_KEY, fs);
-    curFolder=n; sessionSet(CUR_KEY,n);
+    curFolder=String(nf.id); sessionSet(CUR_KEY,curFolder);
     fsheet.classList.remove("on");
-    renderFolders(); render(); toast("폴더를 만들었어요");
+    renderFolders(); render(); if(fexpEl && fexpEl.classList.contains("on")) renderExplorer(); toast("폴더를 만들었어요");
   });
   fsheet.addEventListener("click", function(ev){ if(ev.target===fsheet) fsheet.classList.remove("on"); });
 
@@ -2028,7 +2293,8 @@ body.selmode .row .thumb{display:none;}
   }
   function metaText(m){
     var tag=[];
-    if(m.folder) tag.push("폴더:"+m.folder);
+    var fl=entryFolderLabel(m);
+    if(fl) tag.push("폴더:"+fl);
     if(m.cat) tag.push("분류:"+m.cat);
     if(m.seq) tag.push("#"+m.seq);
     var head=tag.length ? "["+tag.join(" · ")+"]" : "";
@@ -2157,10 +2423,14 @@ body.selmode .row .thumb{display:none;}
     ev.setUint32(12,cdSize,true); ev.setUint32(16,offset,true); ev.setUint16(20,0,true);
     return new Blob(parts.concat(central,[eocd]), {type:mime||"application/zip"});
   }
+  function folderFileSafe(e){
+    var lbl=entryFolderLabel(e)||"기본";
+    return lbl.replace(/\s*>\s*/g,"_").replace(/[\\/:*?"<>|]/g,"_").replace(/\s+/g,"_")||"기본";
+  }
   function photoName(e, dir){
     var kind = (e.type==="video") ? "동영상" : "현장";
     var tail = (e.type==="video") ? "_썸네일" : "";
-    return (dir||"사진")+"/"+kind+"_"+fileStamp(e.t)+"_"+(e.folder||"기본")+"_"+(e.cat||"기록")+"_"+e.seq+tail+".jpg";
+    return (dir||"사진")+"/"+kind+"_"+fileStamp(e.t)+"_"+folderFileSafe(e)+"_"+(e.cat||"기록")+"_"+e.seq+tail+".jpg";
   }
   function saveBlob(blob, name){
     if(NATIVE){
@@ -2184,55 +2454,74 @@ body.selmode .row .thumb{display:none;}
     if(!fexpGrid) return;
     fexpGrid.innerHTML="";
     var es=allEntries();
-    var items=[{ name:"전체 기록", fld:"", list:es, icon:"📂" }];
-    var noneList=es.filter(function(e){ return !e.folder; });
-    if(noneList.length) items.push({ name:"폴더 없음", fld:"__NONE__", list:noneList, icon:"📄" });
-    folders().forEach(function(f){
-      items.push({ id:f.id, name:f.name, fld:f.name, list:es.filter(function(e){ return e.folder===f.name; }), icon:"📁", canDel:true });
-    });
-    items.forEach(function(it){
+    var mkCard=function(name, icon, entry, cntText, on, click, depth){
       var card=document.createElement("div");
-      card.className="fcard"+(curFolder===it.fld?" on":"");
+      card.className="fcard"+(on?" on":"");
+      if(depth) card.style.marginLeft=(depth*18)+"px";
       var th=document.createElement("div"); th.className="fcard-th";
-      if(it.list.length){
-        var im=document.createElement("img"); im.alt="";
-        loadThumbInto(im, it.list[0]);
-        th.appendChild(im);
-      } else {
-        th.textContent=it.icon;
-      }
+      if(entry){ var im=document.createElement("img"); im.alt=""; loadThumbInto(im, entry); th.appendChild(im); }
+      else th.textContent=icon;
       var bd=document.createElement("div"); bd.className="fcard-body";
-      var nm=document.createElement("div"); nm.className="fcard-name"; nm.textContent=it.icon+" "+it.name;
-      var ct=document.createElement("div"); ct.className="fcard-cnt"; ct.textContent=it.list.length+"건";
+      var nm=document.createElement("div"); nm.className="fcard-name"; nm.textContent=(depth?"↳ ":"")+icon+" "+name;
+      var ct=document.createElement("div"); ct.className="fcard-cnt"; ct.textContent=cntText;
       bd.appendChild(nm); bd.appendChild(ct);
       card.appendChild(th); card.appendChild(bd);
-      if(it.canDel){
-        var acts=document.createElement("div"); acts.className="fcard-acts";
-        var eb=document.createElement("button"); eb.type="button"; eb.className="fcard-act"; eb.textContent="편집";
-        eb.addEventListener("click", function(ev){
-          ev.stopPropagation();
-          openFolderEditSheet(it);
-        });
-        var db=document.createElement("button"); db.type="button"; db.className="fcard-act del"; db.textContent="삭제";
-        db.addEventListener("click", function(ev){
-          ev.stopPropagation();
-          openFolderDeleteSheet(it);
-        });
-        acts.appendChild(eb); acts.appendChild(db);
-        card.appendChild(acts);
-      }
-      card.addEventListener("click", function(){
-        curFolder=it.fld; sessionSet(CUR_KEY, curFolder);
-        fexpEl.classList.remove("on");
-        renderFolders(); render();
-      });
-      fexpGrid.appendChild(card);
+      if(click) card.addEventListener("click", click);
+      return { card:card, body:bd };
+    };
+    var allCard=mkCard("전체 기록","📂",es[0]||null,es.length+"건",curFolder==="",function(){
+      fexpEl.classList.remove("on"); navigateFolder("");
+    },0).card;
+    fexpGrid.appendChild(allCard);
+    var noneList=es.filter(function(e){ return !entryFolderId(e); });
+    if(noneList.length){
+      fexpGrid.appendChild(mkCard("폴더 없음","📄",noneList[0],noneList.length+"건",curFolder==="__NONE__",function(){
+        fexpEl.classList.remove("on"); navigateFolder("__NONE__");
+      },0).card);
+    }
+    var order=allFoldersTreeOrder();
+    order.forEach(function(f){
+      var ids=descendantIds(f.id);
+      var subList=es.filter(function(e){ var id=entryFolderId(e); return !!id && !!ids[id]; });
+      var direct=es.filter(function(e){ return entryFolderId(e)===String(f.id); });
+      var depth=pathFolders(f.id).length-1;
+      var kids=childFolders(f.id).length;
+      var cnt=subList.length+"건"+(kids?(" · 하위 "+kids+"개 · 직접 "+direct.length+"건"):"");
+      var built=mkCard(f.name,"📁",subList[0]||null,cnt,curFolder===String(f.id),function(){
+        fexpEl.classList.remove("on"); navigateFolder(String(f.id));
+      },depth);
+      var acts=document.createElement("div"); acts.className="fcard-acts";
+      var eb=document.createElement("button"); eb.type="button"; eb.className="fcard-act"; eb.textContent="편집";
+      eb.addEventListener("click", function(ev){ ev.stopPropagation(); openFolderEditSheet(f); });
+      var db=document.createElement("button"); db.type="button"; db.className="fcard-act del"; db.textContent="삭제";
+      db.addEventListener("click", function(ev){ ev.stopPropagation(); openFolderDeleteSheet(f); });
+      acts.appendChild(eb); acts.appendChild(db);
+      built.card.appendChild(acts);
+      fexpGrid.appendChild(built.card);
     });
+    if(!order.length){
+      var hint=document.createElement("div");
+      hint.style.cssText="font-size:12.5px;color:var(--muted);padding:8px 4px;";
+      hint.textContent="아직 폴더가 없어요. 위의 '+ 새 폴더'로 만들어 보세요.";
+      fexpGrid.appendChild(hint);
+    }
   }
   var feditSheet=$("feditsheet"), feditName=$("feditname"), editingFolder=null;
+  function refreshEditLoc(){
+    var el=$("feditloc"); if(!el) return;
+    if(!editingFolder){ el.textContent=""; return; }
+    var f=editingFolder;
+    var loc=folderParentId(f) ? folderPath(f.parentId," > ") : "최상위";
+    var es=allEntries();
+    var direct=es.filter(function(e){ return entryFolderId(e)===String(f.id); }).length;
+    var kids=childFolders(f.id).length;
+    el.innerHTML="현재 위치: <b>"+xmlEsc(loc)+"</b> · 이 폴더 바로 아래 기록 "+direct+"건"+(kids?(" · 하위 폴더 "+kids+"개"):"");
+    var rb=$("feditroot"); if(rb) rb.style.display=folderParentId(f)?"block":"none";
+  }
   function openFolderEditSheet(f){
-    editingFolder=f;
-    feditName.value=f.name||"";
+    editingFolder=folderById(f.id)||f;
+    feditName.value=editingFolder.name||"";
+    refreshEditLoc();
     feditSheet.classList.add("on");
     setTimeout(function(){ try{ feditName.focus(); }catch(e){} }, 50);
   }
@@ -2244,61 +2533,215 @@ body.selmode .row .thumb{display:none;}
     if(!nn){ toast("이름을 적어 주세요"); return; }
     if(nn===editingFolder.name){ feditSheet.classList.remove("on"); return; }
     var fs=folders();
-    if(fs.some(function(x){ return x.id!==editingFolder.id && x.name===nn; })){
-      toast("같은 이름의 폴더가 있어요"); return;
+    if(fs.some(function(x){ return String(x.id)!==String(editingFolder.id) && x.name===nn && folderParentId(x)===folderParentId(editingFolder); })){
+      toast("같은 위치에 같은 이름의 폴더가 있어요"); return;
     }
-    fs=fs.map(function(x){ return x.id===editingFolder.id ? { id:x.id, name:nn } : x; });
-    writeJSON(FOLD_KEY, fs);
-    allEntries().forEach(function(e){
-      if(e.folder===editingFolder.name){
-        e.folder=nn;
-        try{ localStorage.setItem(PREFIX+e.id, JSON.stringify(e)); }catch(err){}
-      }
+    var eid=String(editingFolder.id);
+    var affected=allEntries().filter(function(e){ return entryFolderId(e)===eid; });
+    fs=fs.map(function(x){
+      return String(x.id)===eid ? { id:x.id, name:nn, parentId:(x.parentId||null) } : x;
     });
-    if(curFolder===editingFolder.name){ curFolder=nn; sessionSet(CUR_KEY, nn); }
+    writeJSON(FOLD_KEY, fs);
+    affected.forEach(function(e){
+      e.folder=nn; e.folderId=eid;
+      try{ localStorage.setItem(PREFIX+e.id, JSON.stringify(e)); }catch(err){}
+    });
+    editingFolder={ id:eid, name:nn, parentId:(editingFolder.parentId||null) };
     feditSheet.classList.remove("on");
-    renderFolders(); render(); renderExplorer();
+    renderFolders(); render(); if(fexpEl.classList.contains("on")) renderExplorer();
     toast("폴더 이름을 바꿨어요");
   });
   $("feditdel").addEventListener("click", function(){
     if(!editingFolder) return;
     feditSheet.classList.remove("on");
-    openFolderDeleteSheet(editingFolder);
+    openFolderDeleteSheet(folderById(editingFolder.id)||editingFolder);
   });
+  $("feditaddsub").addEventListener("click", function(){
+    if(!editingFolder) return;
+    var id=String(editingFolder.id);
+    feditSheet.classList.remove("on");
+    openFolderSheet(id);
+  });
+  $("feditmove").addEventListener("click", function(){
+    if(!editingFolder) return;
+    var f=folderById(editingFolder.id)||editingFolder;
+    feditSheet.classList.remove("on");
+    openFolderPick("move", f);
+  });
+  $("feditmerge").addEventListener("click", function(){
+    if(!editingFolder) return;
+    var f=folderById(editingFolder.id)||editingFolder;
+    feditSheet.classList.remove("on");
+    openFolderPick("merge", f);
+  });
+  $("feditroot").addEventListener("click", function(){
+    if(!editingFolder) return;
+    var f=folderById(editingFolder.id)||editingFolder;
+    if(!folderParentId(f)){ toast("이미 최상위 폴더예요"); return; }
+    writeJSON(FOLD_KEY, folders().map(function(x){
+      return String(x.id)===String(f.id) ? { id:x.id, name:x.name, parentId:null } : x;
+    }));
+    feditSheet.classList.remove("on");
+    renderFolders(); render(); if(fexpEl.classList.contains("on")) renderExplorer();
+    toast("'"+f.name+"' 폴더를 최상위로 뺐어요");
+  });
+
+  /* ---------- folder move / merge ---------- */
+  var fpicksheet=$("fpicksheet"), fpicktitle=$("fpicktitle"), fpickhint=$("fpickhint"), fpicklist=$("fpicklist");
+  var fpickMode="", fpickSource=null;
+  function openFolderPick(mode, f){
+    fpickMode=mode; fpickSource=f;
+    fpicktitle.textContent = mode==="move" ? "어느 폴더 아래로 옮길까요" : "어느 폴더에 합칠까요";
+    fpickhint.textContent = (mode==="move" ? "옮길 폴더: " : "합칠 폴더: ") + folderPath(f.id," > ") + " — 자기 자신과 자기 하위 폴더는 고를 수 없어요.";
+    fpicklist.innerHTML="";
+    var addOpt=function(label, sub, val){
+      var b=document.createElement("button"); b.type="button"; b.className="chip pick";
+      var t=document.createElement("span"); t.textContent=label; b.appendChild(t);
+      if(sub){ var s=document.createElement("span"); s.className="psub"; s.textContent=sub; b.appendChild(s); }
+      b.addEventListener("click", function(){ chooseFolderPick(val); });
+      fpicklist.appendChild(b);
+    };
+    if(mode==="move" && folderParentId(f)) addOpt("최상위 (루트로 빼기)", "상위 폴더 없이 최상위에 둡니다", "");
+    allFoldersTreeOrder().forEach(function(t){
+      if(isSelfOrDescendant(t.id, f.id)) return;
+      var depth=pathFolders(t.id).length;
+      var isCur = mode==="move" && folderParentId(f)===String(t.id);
+      var sub = folderPath(t.id," > ")+(isCur?" · 현재 위치":"");
+      addOpt((depth>1?Array(depth).join("  ")+"↳ ":"")+t.name, sub, String(t.id));
+    });
+    if(!fpicklist.children.length){
+      var no=document.createElement("div"); no.className="fhint"; no.textContent="고를 수 있는 다른 폴더가 없습니다. 먼저 다른 폴더를 만들어 주세요.";
+      fpicklist.appendChild(no);
+    }
+    fpicksheet.classList.add("on");
+  }
+  $("fpickcancel").addEventListener("click", function(){ fpicksheet.classList.remove("on"); });
+  fpicksheet.addEventListener("click", function(ev){ if(ev.target===fpicksheet) fpicksheet.classList.remove("on"); });
+  function chooseFolderPick(val){
+    var f=fpickSource; if(!f) return;
+    fpicksheet.classList.remove("on");
+    if(fpickMode==="move"){
+      var targetId=(val==="") ? "" : String(val);
+      if(targetId && isSelfOrDescendant(targetId, f.id)){ toast("자기 자신이나 하위 폴더로는 옮길 수 없어요"); return; }
+      var curP=folderParentId(f);
+      if(curP===targetId){ toast("이미 그 위치에 있어요"); return; }
+      writeJSON(FOLD_KEY, folders().map(function(x){
+        return String(x.id)===String(f.id) ? { id:x.id, name:x.name, parentId:(targetId||null) } : x;
+      }));
+      feditSheet.classList.remove("on");
+      renderFolders(); render(); if(fexpEl.classList.contains("on")) renderExplorer();
+      var tgt=folderById(targetId);
+      toast("'"+f.name+"' 폴더를 "+(tgt?("'"+tgt.name+"' 아래로"):"최상위로")+" 옮겼어요");
+    } else if(fpickMode==="merge"){
+      var tgtF=folderById(val); if(!tgtF) return;
+      if(isSelfOrDescendant(tgtF.id, f.id)){ toast("자기 자신이나 하위 폴더로는 합칠 수 없어요"); return; }
+      openMergeSheet(f, tgtF);
+    }
+  }
+  var fmergeSheet=$("fmergesheet"), fmergeTitle=$("fmergetitle"), fmergeDesc=$("fmergedesc"), fmergeActs=$("fmergeacts");
+  function openMergeSheet(src, tgt){
+    var es=allEntries();
+    var direct=es.filter(function(e){ return entryFolderId(e)===String(src.id); }).length;
+    var kids=childFolders(src.id).length;
+    fmergeTitle.textContent="📁 폴더 합치기";
+    fmergeDesc.textContent="'"+folderPath(src.id," > ")+"' 폴더의 기록 "+direct+"건"+(kids?("과 하위 폴더 "+kids+"개"):"")+"를 '"+folderPath(tgt.id," > ")+"' 폴더로 합칩니다. 하위 폴더는 이름 그대로 대상 폴더 아래로 들어갑니다.";
+    fmergeActs.innerHTML="";
+    var b1=document.createElement("button"); b1.type="button"; b1.className="btn primary";
+    b1.textContent="합치고 원래 폴더 삭제";
+    b1.addEventListener("click", function(){ mergeFolders(src, tgt, true); });
+    var b2=document.createElement("button"); b2.type="button"; b2.className="btn";
+    b2.textContent="내용만 옮기고 빈 폴더는 남기기";
+    b2.addEventListener("click", function(){ mergeFolders(src, tgt, false); });
+    var bc=document.createElement("button"); bc.type="button"; bc.className="btn";
+    bc.textContent="취소";
+    bc.addEventListener("click", function(){ fmergeSheet.classList.remove("on"); });
+    fmergeActs.appendChild(b1); fmergeActs.appendChild(b2); fmergeActs.appendChild(bc);
+    fmergeSheet.classList.add("on");
+  }
+  fmergeSheet.addEventListener("click", function(ev){ if(ev.target===fmergeSheet) fmergeSheet.classList.remove("on"); });
+  function mergeFolders(src, tgt, removeSource){
+    if(String(src.id)===String(tgt.id) || isSelfOrDescendant(tgt.id, src.id)){ toast("자기 자신이나 하위 폴더로는 합칠 수 없어요"); return; }
+    allEntries().forEach(function(e){
+      if(entryFolderId(e)===String(src.id)){
+        e.folderId=String(tgt.id); e.folder=tgt.name;
+        try{ localStorage.setItem(PREFIX+e.id, JSON.stringify(e)); }catch(err){}
+      }
+    });
+    var fs=folders().map(function(x){
+      return folderParentId(x)===String(src.id) ? { id:x.id, name:x.name, parentId:String(tgt.id) } : x;
+    });
+    if(removeSource){
+      fs=fs.filter(function(x){ return String(x.id)!==String(src.id); });
+      if(curFolder===String(src.id)){ curFolder=String(tgt.id); sessionSet(CUR_KEY, curFolder); }
+      if(editingFolder && String(editingFolder.id)===String(src.id)) editingFolder=null;
+    }
+    writeJSON(FOLD_KEY, fs);
+    fmergeSheet.classList.remove("on");
+    renderFolders(); render(); if(fexpEl.classList.contains("on")) renderExplorer();
+    toast(removeSource ? ("'"+src.name+"' 폴더를 '"+tgt.name+"'에 합쳤어요") : ("내용을 '"+tgt.name+"' 폴더로 옮겼어요 (빈 폴더 남김)"));
+  }
 
   var fdelSheet=$("fdelsheet"), fdelTitle=$("fdeltitle"), fdelDesc=$("fdeldesc"), fdelActs=$("fdelacts");
   function deleteFolderOnly(f){
-    writeJSON(FOLD_KEY, folders().filter(function(x){ return x.id!==f.id; }));
-    if(curFolder===f.name){ curFolder=""; sessionSet(CUR_KEY,""); }
+    var fid=String(f.id);
+    var pid=folderParentId(f);
+    var parent=pid ? folderById(pid) : null;
+    var affected=allEntries().filter(function(e){ return entryFolderId(e)===fid; });
+    var fs=folders().filter(function(x){ return String(x.id)!==fid; }).map(function(x){
+      return folderParentId(x)===fid ? { id:x.id, name:x.name, parentId:(pid||null) } : x;
+    });
+    writeJSON(FOLD_KEY, fs);
+    affected.forEach(function(e){
+      if(parent){ e.folderId=String(parent.id); e.folder=parent.name; }
+      else { delete e.folderId; e.folder=""; }
+      try{ localStorage.setItem(PREFIX+e.id, JSON.stringify(e)); }catch(err){}
+    });
+    if(curFolder===fid){ curFolder=parent?String(parent.id):""; sessionSet(CUR_KEY, curFolder); }
     fdelSheet.classList.remove("on");
     if(fsheet.classList.contains("on")) openFolderSheet();
     renderFolders(); render(); if(fexpEl.classList.contains("on")) renderExplorer();
-    toast("폴더만 삭제했습니다 (사진은 전체 기록에 남음)");
+    toast("폴더만 삭제했습니다 (하위 폴더·기록은 "+(parent?("'"+parent.name+"' 폴더로"):"최상위로")+" 올림)");
   }
   function deleteFolderAndItems(f){
-    var targets=allEntries().filter(function(e){ return e.folder===f.name; });
+    var ids=descendantIds(f.id);
+    var targets=allEntries().filter(function(e){ var id=entryFolderId(e); return !!id && !!ids[id]; });
     targets.forEach(function(e){
       try{ localStorage.removeItem(PREFIX+e.id); }catch(err){}
       photoDel(e.id); photoDel("raw:"+e.id); photoDel("th:"+e.id); photoDel("vid:"+e.id); photoDel("vidfix:"+e.id); photoDel("vidfix2:"+e.id); photoDel("vidfix3:"+e.id); photoDel("vidfix4:"+e.id);
     });
-    writeJSON(FOLD_KEY, folders().filter(function(x){ return x.id!==f.id; }));
-    if(curFolder===f.name){ curFolder=""; sessionSet(CUR_KEY,""); }
+    writeJSON(FOLD_KEY, folders().filter(function(x){ return !ids[String(x.id)]; }));
+    if(curFolder && ids[String(curFolder)]){
+      var up=folderById(folderParentId(f));
+      curFolder=up?String(up.id):""; sessionSet(CUR_KEY, curFolder);
+    }
     fdelSheet.classList.remove("on");
     if(fsheet.classList.contains("on")) openFolderSheet();
     renderFolders(); render(); if(fexpEl.classList.contains("on")) renderExplorer();
-    toast("폴더와 내부 기록 "+targets.length+"건을 모두 삭제했습니다");
+    toast("폴더와 하위 폴더·기록 "+targets.length+"건을 모두 삭제했습니다");
   }
   function openFolderDeleteSheet(f){
-    var cnt=allEntries().filter(function(e){ return e.folder===f.name; }).length;
-    fdelTitle.textContent="📁 \""+f.name+"\" 폴더 삭제";
-    fdelDesc.textContent = cnt ? ("이 폴더 안에 사진·메모 "+cnt+"건이 있습니다. 어떻게 삭제할까요?") : "비어 있는 폴더입니다. 삭제할까요?";
+    f=folderById(f.id)||f;
+    var es=allEntries();
+    var fid=String(f.id);
+    var ids=descendantIds(f.id);
+    var direct=es.filter(function(e){ return entryFolderId(e)===fid; }).length;
+    var childCnt=childFolders(f.id).length;
+    var totalCnt=es.filter(function(e){ var id=entryFolderId(e); return !!id && !!ids[id]; }).length;
+    var parent=folderById(folderParentId(f));
+    var upName=parent?("'"+parent.name+"' 폴더"):"최상위";
+    fdelTitle.textContent="📁 \""+folderPath(f.id," > ")+"\" 폴더 삭제";
+    if(childCnt){
+      fdelDesc.textContent="이 폴더 아래에 하위 폴더 "+childCnt+"개"+(totalCnt?(", 사진·메모 "+totalCnt+"건"):"")+"이 있습니다. 어떻게 삭제할까요?";
+    } else {
+      fdelDesc.textContent = totalCnt ? ("이 폴더 안에 사진·메모 "+totalCnt+"건이 있습니다. 어떻게 삭제할까요?") : "비어 있는 폴더입니다. 삭제할까요?";
+    }
     fdelActs.innerHTML="";
-    if(cnt){
+    if(totalCnt || childCnt){
       var b1=document.createElement("button"); b1.type="button"; b1.className="btn";
-      b1.textContent="폴더만 삭제 (사진은 전체 기록에 남김)";
+      b1.textContent="폴더만 삭제 (하위 폴더·기록은 "+upName+"로 올림)";
       b1.addEventListener("click", function(){ deleteFolderOnly(f); });
       var b2=document.createElement("button"); b2.type="button"; b2.className="btn danger";
-      b2.textContent="폴더 + 안의 사진·메모 "+cnt+"건 모두 삭제";
+      b2.textContent="폴더 + 하위 폴더·기록 "+totalCnt+"건 모두 삭제";
       b2.addEventListener("click", function(){ deleteFolderAndItems(f); });
       fdelActs.appendChild(b1); fdelActs.appendChild(b2);
     } else {
@@ -2317,7 +2760,7 @@ body.selmode .row .thumb{display:none;}
 
   $("fexpbtn").addEventListener("click", function(){ renderExplorer(); fexpEl.classList.add("on"); });
   $("fexpclose").addEventListener("click", function(){ fexpEl.classList.remove("on"); });
-  $("fexpadd").addEventListener("click", function(){ fexpEl.classList.remove("on"); openFolderSheet(); });
+  $("fexpadd").addEventListener("click", function(){ fexpEl.classList.remove("on"); openFolderSheet(""); });
 
   /* ---------- pptx export (16:9 2-column + editable shapes) ---------- */
   function xmlEsc(s){
@@ -2446,14 +2889,19 @@ body.selmode .row .thumb{display:none;}
       var rSeq=2;
       var timingPars="", timingId=2, vEmbedded=0, vPoster=0;
 
-      var hdrText=(folderTitle||"현장 기록")+"  |  현장 점검 기록";
+      /* 한 슬라이드에 서로 다른 폴더의 기록이 섞이지 않도록 그룹 경계에서는 빈 칸(empty)을 둔다.
+         제목은 이 슬라이드의 첫 실제 기록의 제목(폴더 계층 경로)을 쓴다. */
+      var firstIt=null;
+      for(var hc=0; hc<2; hc++){ var cand=items[s*2+hc]; if(cand && !cand.empty){ firstIt=cand; break; } }
+      var slideTitle=(firstIt && firstIt.title) || folderTitle || "현장 기록";
+      var hdrText=slideTitle+"  |  현장 점검 기록";
       shapes+=pptTextBox(spId++, Math.round(0.23*EMU), Math.round(0.12*EMU), Math.round(8.2*EMU), Math.round(0.36*EMU), pptPara(hdrText, 16, true, "1F2937"));
       shapes+=pptRect(spId++, Math.round(0.23*EMU), Math.round(0.53*EMU), Math.round(12.87*EMU), Math.round(0.03*EMU), "B7C7CF");
       shapes+=pptRect(spId++, Math.round(6.66*EMU), Math.round(0.72*EMU), Math.round(0.01*EMU), Math.round(6.35*EMU), "E0E6E9");
 
       for(var col=0; col<2; col++){
         var it=items[s*2+col];
-        if(!it) continue;
+        if(!it || it.empty) continue;
         var slotX = Math.round((col===0 ? 0.23 : 6.84)*EMU);
         var isPort = (it.h > it.w);
         var boxW = Math.round(6.34*EMU);
@@ -3809,56 +4257,78 @@ body.selmode .row .thumb{display:none;}
     ev.preventDefault();
     if(pptBusy) return;
     var es=allEntries();
-    var view=filterByFolder(es, curFolder);
+    var cf=curFolderObj();
+    var view=cf ? orderedEntriesInSubtree(es, cf.id) : filterByFolder(es, curFolder);
     if(!view.length){ toast("PPT로 만들 기록이 없어요"); return; }
-    var sorted=view.slice().sort(function(a,b){ return a.seq-b.seq; });
-    var vids=sorted.filter(function(e){ return e.type==="video"; });
+    /* 폴더 순서대로: 상위 폴더의 바로 아래 기록 → 하위 폴더들(생성 순서, 깊이 우선).
+       한 슬라이드에 서로 다른 폴더가 섞이지 않게 폴더 경계에서 홀수 칸은 빈 칸으로 맞춘다. */
+    var sorted=[];
+    if(cf){
+      var groups=[];
+      folderTreeOrder(cf.id).forEach(function(f){
+        var list=es.filter(function(e){ return entryFolderId(e)===String(f.id); }).sort(function(a,b){ return a.seq-b.seq; });
+        if(list.length) groups.push(list);
+      });
+      groups.forEach(function(list, gi){
+        list.forEach(function(e){ sorted.push(e); });
+        if(list.length%2===1 && gi<groups.length-1) sorted.push({ __pptGap:true });
+      });
+    } else {
+      view.slice().sort(function(a,b){ return a.seq-b.seq; }).forEach(function(e){ sorted.push(e); });
+    }
+    var realCount=sorted.filter(function(e){ return !e.__pptGap; }).length;
+    var vids=sorted.filter(function(e){ return !e.__pptGap && e.type==="video"; });
     var vnotes=[];
     pptBusy=true;
     toast("PPT 보고서 만드는 중…");
     setTimeout(function(){
       prepVideos(vids, vnotes).then(function(){
         var tasks=sorted.map(function(e){
-          if(e.type==="video") return videoPptxItem(e);
+          if(e.__pptGap) return Promise.resolve({ empty:true });
+          var titleFor=entryPptxTitle(e);
+          var withTitle=function(item){ item.title=titleFor; return item; };
+          if(e.type==="video") return videoPptxItem(e).then(withTitle);
           var pMain = e.img ? Promise.resolve(e.img) : photoGet(e.id).then(function(d){ return d||e.thumb||""; });
           var pRaw = photoGet("raw:"+e.id);
           return Promise.all([pMain, pRaw]).then(function(pair){
             var hasShapes = !!(e.strokes && e.strokes.length && pair[1]);
             var imgUrl = hasShapes ? pair[1] : (pair[0] || pair[1] || "");
-            if(!imgUrl) return { entry:e, bytes:null, ext:"jpg", w:1600, h:900, strokes:[] };
+            if(!imgUrl) return withTitle({ entry:e, bytes:null, ext:"jpg", w:1600, h:900, strokes:[] });
             return imgDim(imgUrl).then(function(dim){
               var isPng = imgUrl.indexOf("data:image/png")===0;
               var rawBytes = dataUrlBytes(imgUrl);
               if(!isPng && jpegOrientation(rawBytes)!==1){
                 return bakeUpright(imgUrl).then(function(up){
-                  return {
+                  return withTitle({
                     entry:e,
                     bytes:dataUrlBytes(up.url),
                     ext:"jpg",
                     w:up.w, h:up.h,
                     strokes:hasShapes ? e.strokes : []
-                  };
+                  });
                 });
               }
-              return {
+              return withTitle({
                 entry:e,
                 bytes:rawBytes,
                 ext:isPng?"png":"jpg",
                 w:dim.w, h:dim.h,
                 strokes:hasShapes ? e.strokes : []
-              };
+              });
             });
           });
         });
         return Promise.all(tasks);
       }).then(function(items){
-        var titleName = (curFolder && curFolder!=="__NONE__") ? curFolder : "현장 기록";
+        var f=curFolderObj();
+        var titleName = f ? folderPath(f.id, " ") : "현장 기록";
         var made = makePptx(titleName, items);
         var blob = (made && made.blob) ? made.blob : made;
-        var fname = (titleName==="현장 기록"?"현장보고서":titleName)+"_"+fileStamp(Date.now())+".pptx";
+        var safeTitle=titleName.replace(/[\\/:*?"<>|]/g,"_");
+        var fname = (titleName==="현장 기록"?"현장보고서":safeTitle)+"_"+fileStamp(Date.now())+".pptx";
         try{
           saveBlob(blob, fname);
-          var msg=sorted.length+"건 · PPT 보고서를 만들었습니다";
+          var msg=realCount+"건 · PPT 보고서를 만들었습니다";
           if(made && made.vids) msg+=" · 영상 "+made.vids+"건은 슬라이드에서 재생됩니다";
           if(made && made.posters) msg+=" · 영상 "+made.posters+"건은 썸네일로 대체";
           toast(msg);
@@ -3879,11 +4349,14 @@ body.selmode .row .thumb{display:none;}
   /* ---------- 앱(WebView)에서는 prompt: 링크가 없다 — 보고서 버튼을 '기록 복사'로 바꾼다 ---------- */
   function copyRecordText(){
     var es=allEntries();
-    var view=filterByFolder(es, curFolder);
+    var cf=curFolderObj();
+    var view=cf ? orderedEntriesInSubtree(es, cf.id) : filterByFolder(es, curFolder);
     if(!view.length){ toast("복사할 기록이 없어요"); return; }
-    var head="현장 기록"+(curFolder && curFolder!=="__NONE__"?" — "+curFolder:"")+" / "+view.length+"건\n\n";
+    var where=cf ? folderPath(cf.id," > ") : (curFolder==="__NONE__"?"폴더 없음":"");
+    var head="현장 기록"+(where?" — "+where:"")+" / "+view.length+"건\n\n";
     var lines=view.map(function(e){
-      return "#"+e.seq+"  "+fmt(e.t)+"  [분류: "+(e.cat||"-")+"]"+(e.folder?"  [폴더: "+e.folder+"]":"")+"\n"+e.memo;
+      var lbl=entryFolderLabel(e);
+      return "#"+e.seq+"  "+fmt(e.t)+"  [분류: "+(e.cat||"-")+"]"+(lbl?"  [폴더: "+lbl+"]":"")+"\n"+e.memo;
     });
     var text=head+lines.join("\n\n---\n\n");
     var done=function(){ toast("복사했습니다. AI에 붙여넣으세요"); };
@@ -3907,6 +4380,8 @@ body.selmode .row .thumb{display:none;}
   /* 안드로이드 뒤로가기: 열려 있는 창을 하나씩 닫는다. 다 닫혔으면 0 (앱 종료) */
   window.__flBack=function(){
     if(zoomEl.classList.contains("on")){ closeZoom(); return 1; }
+    if(typeof fmergeSheet!=="undefined" && fmergeSheet && fmergeSheet.classList.contains("on")){ fmergeSheet.classList.remove("on"); return 1; }
+    if(typeof fpicksheet!=="undefined" && fpicksheet && fpicksheet.classList.contains("on")){ fpicksheet.classList.remove("on"); return 1; }
     if(typeof feditSheet!=="undefined" && feditSheet && feditSheet.classList.contains("on")){ feditSheet.classList.remove("on"); return 1; }
     if(typeof fdelSheet!=="undefined" && fdelSheet && fdelSheet.classList.contains("on")){ fdelSheet.classList.remove("on"); return 1; }
     if(fsheet && fsheet.classList.contains("on")){ fsheet.classList.remove("on"); return 1; }
@@ -3919,9 +4394,8 @@ body.selmode .row .thumb{display:none;}
   };
 
   /* ---------- boot ---------- */
-  curFolder = sessionGet(CUR_KEY) || "";
-  var fs=folders();
-  if(curFolder && curFolder!=="__NONE__" && !fs.some(function(f){ return f.name===curFolder; })) curFolder="";
+  curFolder = normFolderRef(sessionGet(CUR_KEY) || "");
+  if(curFolder && curFolder!=="__NONE__" && !folderById(curFolder)) curFolder="";
   renderFolders(); paintAutoDl(); render(); paintGuard();
   if(!NATIVE){ requestPersist(false); db().catch(function(){}); }
   scanMissing().then(function(n){ paintAlerts(); if(n) render(); });

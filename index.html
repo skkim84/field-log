@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="app-version" content="field-log-33 · 2026-12-20 · 상위·하위 폴더·폴더 이동/합치기·PPTX 제목에 폴더 경로">
+<meta name="app-version" content="field-log-34 · 2026-12-20 · PPT 내보내기 전 항목 선택(폴더별·개별 제외)">
 <title>현장 기록</title>
 <style>
 :root{
@@ -277,6 +277,47 @@ body.selmode .row .thumb{display:none;}
   background:var(--ink); color:var(--paper); font-size:13px; padding:10px 16px;
   border-radius:20px; z-index:96; opacity:0; transition:opacity .2s; pointer-events:none;}
 .toast.on{opacity:1;}
+
+/* ---------- PPT 내보내기 전 항목 선택 모달 (34판) ---------- */
+.pptsheet .panel{display:flex; flex-direction:column; max-height:92vh; overflow:hidden; padding-bottom:calc(env(safe-area-inset-bottom, 0px) + 12px);}
+.ppthead{flex:0 0 auto;}
+.ppttitle{margin:0; font-size:17px; font-weight:700;}
+.pptsum{font-size:13px; color:var(--muted); margin-top:4px;}
+.pptsum b{color:var(--ink);}
+.pptquick{display:flex; gap:8px; margin-top:10px;}
+.pptqbtn{flex:1; padding:11px 8px; border-radius:9px; border:1px solid var(--line); background:transparent; color:var(--ink); font-size:13.5px; font-weight:600; cursor:pointer;}
+.pptqbtn:active{background:var(--accent-soft);}
+.pptlist{flex:1 1 auto; min-height:120px; overflow-y:auto; -webkit-overflow-scrolling:touch; margin-top:10px; border-top:1px solid var(--line); border-bottom:1px solid var(--line); padding-bottom:6px;}
+.pptgroup{border-bottom:1px solid var(--line);}
+.pptgroup:last-child{border-bottom:0;}
+.pptgrouphead{display:flex; align-items:center; gap:8px; padding:10px 2px; min-height:52px;}
+.pptglabel{flex:1 1 auto; min-width:0; cursor:pointer; font-size:14.5px; line-height:1.35; overflow-wrap:anywhere; word-break:keep-all;}
+.pptgname{font-weight:700;}
+.pptgmuted{font-size:12px; color:var(--muted); font-weight:500; white-space:nowrap;}
+.ppttog{flex:0 0 42px; width:42px; height:42px; border:1px solid var(--line); background:transparent; color:var(--muted); border-radius:10px; font-size:16px; line-height:1; cursor:pointer; padding:0;}
+.ppttog:active{background:var(--accent-soft);}
+.pptchk{flex:0 0 30px; width:30px; height:30px; border-radius:8px; border:2px solid var(--line); background:transparent; position:relative; padding:0; cursor:pointer; display:inline-block; box-sizing:border-box;}
+.pptchk.on{background:var(--accent); border-color:var(--accent);}
+.pptchk.on::after{content:""; position:absolute; left:8px; top:3px; width:8px; height:14px; border:2.5px solid #fff; border-top:0; border-left:0; transform:rotate(45deg);}
+.pptchk.part{background:var(--accent-soft); border-color:var(--accent);}
+.pptchk.part::after{content:""; position:absolute; left:6px; top:11px; width:14px; height:3px; border-radius:2px; background:var(--accent);}
+.pptgroupbody{display:flex; flex-direction:column; padding-bottom:4px;}
+.pptrow{display:flex; align-items:flex-start; gap:10px; padding:9px 4px 9px 2px; border-top:1px dashed var(--line); cursor:pointer; min-height:64px;}
+.pptrow:active{background:var(--accent-soft);}
+.pptrow .pptchk{margin-top:12px; cursor:pointer;}
+.pptrow.off .pptthumb, .pptrow.off .pptinfo{opacity:.45;}
+.pptthumb{position:relative; flex:0 0 46px; width:46px; height:46px; border-radius:7px; overflow:hidden; background:var(--paper); border:1px solid var(--line); display:flex; align-items:center; justify-content:center;}
+.pptthumb img{width:100%; height:100%; object-fit:cover; display:block;}
+.pptthumb .play{position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size:16px; color:#fff; background:rgba(0,0,0,.22); text-shadow:0 1px 4px rgba(0,0,0,.7);}
+.pptthumb .dbadge{position:absolute; right:2px; bottom:2px; background:rgba(0,0,0,.72); color:#fff; font-size:9px; line-height:1.5; padding:0 3px; border-radius:3px; font-family:"JetBrains Mono",monospace;}
+.pptthumb .lostph{font-size:9.5px;}
+.pptinfo{flex:1 1 auto; min-width:0; display:block;}
+.pptmemo{font-size:13.5px; line-height:1.4; overflow-wrap:anywhere; white-space:pre-wrap; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;}
+.pptmemo.blank{color:var(--muted); font-style:italic;}
+.pptmeta{display:block; margin-top:3px; font-family:"JetBrains Mono",monospace; font-size:11px; color:var(--muted); letter-spacing:.02em;}
+.pptactions{flex:0 0 auto; display:flex; gap:9px; margin-top:10px;}
+.pptactions .btn{flex:1; padding:15px 8px;}
+.btn.primary:disabled{opacity:.4; cursor:default;}
 </style>
 </head>
 <body>
@@ -482,6 +523,26 @@ body.selmode .row .thumb{display:none;}
   </div>
 </div>
 
+<!-- PPT export selection sheet (34판) -->
+<div class="sheet front pptsheet" id="pptsheet">
+  <div class="panel">
+    <div class="grab"></div>
+    <div class="ppthead">
+      <h2 class="ppttitle" id="ppttitle">PPT에 넣을 기록 선택</h2>
+      <div class="pptsum" id="pptsum">총 0건 중 0건 선택됨</div>
+      <div class="pptquick">
+        <button class="pptqbtn" id="pptallsel" type="button">전체 선택</button>
+        <button class="pptqbtn" id="pptallnone" type="button">전체 해제</button>
+      </div>
+    </div>
+    <div class="pptlist" id="pptlist"></div>
+    <div class="pptactions">
+      <button class="btn" id="pptcancel" type="button">취소</button>
+      <button class="btn primary" id="pptsave" type="button" disabled>PPTX 만들기 (0건)</button>
+    </div>
+  </div>
+</div>
+
 <!-- picker sheet -->
 <div class="sheet" id="psheet">
   <div class="panel">
@@ -630,6 +691,9 @@ body.selmode .row .thumb{display:none;}
   function entryPptxTitle(e){
     var id=entryFolderId(e);
     return id ? folderPath(id, " ") : "현장 기록";
+  }
+  function entryKey(e){
+    return (e && e.id!==undefined && e.id!==null && e.id!=="") ? String(e.id) : ("seq:"+((e && e.seq)||0));
   }
 
   /* ---------- photo store (the phone's own storage) ---------- */
@@ -4252,33 +4316,268 @@ body.selmode .row .thumb{display:none;}
     return out.join(" · ");
   }
 
+  /* ---------- PPT 내보내기 전 항목 선택 모달 (34판) ----------
+     PPT 버튼을 누르면 현재 내보내기 대상을 폴더 계층 순서대로 묶어 선택 모달에 띄운다.
+     - 폴더 안: 그 폴더의 직접 기록 + 모든 하위 폴더의 기록
+     - 전체: 모든 최상위 폴더와 하위 폴더, 그리고 폴더 없는 기록
+     - 미분류: 폴더 없는 기록
+     기본값은 전체 선택. 폴더 헤더 체크박스로 그 폴더(하위 포함)를 통째로 빼거나, 항목 하나씩 뺄 수 있다. */
   var pptBusy=false;
-  $("pptx").addEventListener("click", function(ev){
-    ev.preventDefault();
-    if(pptBusy) return;
+  var pptSheet=$("pptsheet"), pptListEl=$("pptlist"), pptSumEl=$("pptsum"), pptSaveBtn=$("pptsave");
+  var pptState=null;   /* { scope, folder, titleName, groups, allIds, sel, collapsed } */
+  var pptUi=null;      /* 선택 상태 표시를 갱신할 DOM 참조 */
+
+  function pptBuildGroups(){
     var es=allEntries();
     var cf=curFolderObj();
-    var view=cf ? orderedEntriesInSubtree(es, cf.id) : filterByFolder(es, curFolder);
-    if(!view.length){ toast("PPT로 만들 기록이 없어요"); return; }
+    var scope = cf ? "folder" : (curFolder==="__NONE__" ? "none" : "all");
+    var groups=[];
+    function directOf(fid){
+      return es.filter(function(e){ return entryFolderId(e)===String(fid); })
+               .sort(function(a,b){ return a.seq-b.seq; });
+    }
+    function nodeOf(f, depth, ancestors){
+      var direct=directOf(f.id);
+      var kids=[];
+      childFolders(f.id).forEach(function(c){
+        var n=nodeOf(c, depth+1, ancestors.concat([String(f.id)]));
+        if(n) kids.push(n);
+      });
+      var subAll=direct.slice();
+      kids.forEach(function(k){ subAll=subAll.concat(k.all); });
+      if(!direct.length && !subAll.length) return null;
+      return { key:"f:"+String(f.id), fid:String(f.id), name:f.name, depth:depth,
+               direct:direct, all:subAll, ancestors:ancestors.slice(),
+               hasKids:kids.length>0, kids:kids };
+    }
+    function flatten(nodes){
+      nodes.forEach(function(n){
+        groups.push({ key:n.key, fid:n.fid, name:n.name, depth:n.depth, direct:n.direct, all:n.all,
+                      ancestors:n.ancestors, hasKids:n.hasKids, folder:true });
+        flatten(n.kids);
+      });
+    }
+    var roots=[];
+    if(cf){
+      var r=nodeOf(cf, 0, []);
+      if(r) roots.push(r);
+    } else if(scope==="all"){
+      childFolders("").forEach(function(f){
+        var n=nodeOf(f, 0, []);
+        if(n) roots.push(n);
+      });
+    }
+    flatten(roots);
+    if(scope!=="folder"){
+      var noneList=es.filter(function(e){ return !entryFolderId(e); }).sort(function(a,b){ return a.seq-b.seq; });
+      if(noneList.length){
+        groups.push({ key:"none", fid:"", name:"폴더 없음", depth:0, direct:noneList, all:noneList.slice(),
+                      ancestors:[], hasKids:false, folder:false });
+      }
+    }
+    return { scope:scope, folder:cf, groups:groups };
+  }
+
+  function pptGroupLabel(g){
+    var icon = g.folder ? (g.depth>0 ? "↳ 📁 " : "📁 ") : "📄 ";
+    var rootKids = !!(g.folder && g.depth===0 && g.hasKids);
+    var cnt = rootKids ? (" (직접 기록 "+g.direct.length+"건)") : (" ("+g.all.length+"건)");
+    return icon + g.name + cnt;
+  }
+  function pptGroupMuted(g){
+    if(!g.folder || !g.hasKids) return "";
+    if(g.depth===0) return " · 하위 포함 "+g.all.length+"건";
+    return " · 직접 "+g.direct.length+"건";
+  }
+
+  function renderPptSheetList(){
+    if(!pptState || !pptListEl) return;
+    var keepScroll=pptListEl.scrollTop;
+    pptListEl.innerHTML="";
+    pptUi={ chkEls:{}, rowEls:{}, grpChkEls:{} };
+    var collapsed=pptState.collapsed;
+    pptState.groups.forEach(function(g){
+      /* 접힌 상위 폴더가 있으면 그 아래 하위 폴더 그룹도 숨긴다 */
+      var hidden=g.ancestors.some(function(a){ return !!collapsed["f:"+a]; });
+      if(hidden) return;
+      var isCol=!!collapsed[g.key];
+      var wrap=document.createElement("div");
+      wrap.className="pptgroup"; wrap.setAttribute("data-gkey", g.key);
+
+      var head=document.createElement("div");
+      head.className="pptgrouphead";
+      head.style.paddingLeft=(g.depth*18)+"px";
+
+      var gchk=document.createElement("button");
+      gchk.type="button"; gchk.className="pptchk grpchk";
+      gchk.setAttribute("role","checkbox"); gchk.setAttribute("aria-label","폴더 선택: "+g.name);
+      gchk.setAttribute("data-gkey", g.key);
+      gchk.addEventListener("click", function(ev){ ev.stopPropagation(); togglePptGroup(g); });
+      head.appendChild(gchk);
+
+      var label=document.createElement("div");
+      label.className="pptglabel";
+      label.addEventListener("click", function(){ togglePptGroup(g); });
+      var nm=document.createElement("span");
+      nm.className="pptgname";
+      nm.textContent=pptGroupLabel(g);
+      label.appendChild(nm);
+      var mutedText=pptGroupMuted(g);
+      if(mutedText){
+        var mut=document.createElement("span");
+        mut.className="pptgmuted";
+        mut.textContent=mutedText;
+        label.appendChild(mut);
+      }
+      head.appendChild(label);
+
+      var tog=document.createElement("button");
+      tog.type="button"; tog.className="ppttog";
+      tog.setAttribute("aria-label", (isCol?"펼치기":"접기")+": "+g.name);
+      tog.setAttribute("aria-expanded", isCol ? "false" : "true");
+      tog.textContent = isCol ? "▸" : "▾";
+      tog.addEventListener("click", function(ev){
+        ev.stopPropagation();
+        if(collapsed[g.key]) delete collapsed[g.key]; else collapsed[g.key]=1;
+        renderPptSheetList();
+      });
+      head.appendChild(tog);
+      wrap.appendChild(head);
+      pptUi.grpChkEls[g.key]=gchk;
+
+      if(!isCol && g.direct.length){
+        var body=document.createElement("div");
+        body.className="pptgroupbody";
+        body.style.marginLeft=(g.depth*18)+"px";
+        g.direct.forEach(function(e){
+          var key=entryKey(e);
+          var row=document.createElement("div");
+          row.className="pptrow"; row.setAttribute("data-eid", key);
+          row.setAttribute("role","checkbox"); row.setAttribute("tabindex","0");
+          row.setAttribute("aria-label", "기록 선택: "+(e.memo||("#"+e.seq)));
+          row.addEventListener("click", function(){ togglePptEntry(key); });
+          row.addEventListener("keydown", function(ev){
+            if(ev.key===" " || ev.key==="Enter"){ ev.preventDefault(); togglePptEntry(key); }
+          });
+          var ck=document.createElement("span"); ck.className="pptchk rowchk"; ck.setAttribute("aria-hidden","true");
+          row.appendChild(ck);
+          pptUi.chkEls[key]=ck;
+          pptUi.rowEls[key]=row;
+          var th=document.createElement("span"); th.className="pptthumb";
+          var lost=!!(e.id!==undefined && lostIds[e.id]);
+          if(lost){
+            var lph=document.createElement("span"); lph.className="lostph"; lph.textContent=(e.type==="video"?"영상":"사진")+" 없음";
+            th.appendChild(lph);
+          } else {
+            var im=document.createElement("img"); im.alt=""; im.loading="lazy";
+            loadThumbInto(im, e); th.appendChild(im);
+            if(e.type==="video"){
+              var play=document.createElement("span"); play.className="play"; play.textContent="▶"; th.appendChild(play);
+              var dg=document.createElement("span"); dg.className="dbadge"; dg.textContent=fmtDur(e.dur); th.appendChild(dg);
+            }
+          }
+          row.appendChild(th);
+          var info=document.createElement("span"); info.className="pptinfo";
+          var mm=document.createElement("span"); mm.className="pptmemo"+(e.memo?"":" blank");
+          mm.textContent=e.memo||"메모 없음"; info.appendChild(mm);
+          var meta=document.createElement("span"); meta.className="pptmeta";
+          meta.textContent=fmt(e.t)+" · "+(e.type==="video" ? ("영상 "+fmtDur(e.dur)) : "사진")+(e.cat ? " · "+e.cat : "");
+          info.appendChild(meta);
+          row.appendChild(info);
+          body.appendChild(row);
+        });
+        wrap.appendChild(body);
+      }
+      pptListEl.appendChild(wrap);
+    });
+    pptListEl.scrollTop=keepScroll;
+    updatePptSelectionUI();
+  }
+
+  function togglePptEntry(key){
+    if(!pptState) return;
+    pptState.sel[key] = !pptState.sel[key];
+    updatePptSelectionUI();
+  }
+  function togglePptGroup(g){
+    if(!pptState) return;
+    var ids=g.all.map(entryKey);
+    var allOn = ids.length>0 && ids.every(function(id){ return !!pptState.sel[id]; });
+    var next = !allOn;
+    ids.forEach(function(id){ pptState.sel[id]=next; });
+    updatePptSelectionUI();
+  }
+  function updatePptSelectionUI(){
+    if(!pptState || !pptUi) return;
+    var sel=pptState.sel, n=0;
+    pptState.allIds.forEach(function(id){ if(sel[id]) n++; });
+    if(pptSumEl){
+      pptSumEl.innerHTML = "총 <b>"+pptState.allIds.length+"</b>건 중 <b>"+n+"</b>건 선택됨"
+        + (n===0 ? " · 내보낼 기록을 하나 이상 선택하세요" : "");
+    }
+    if(pptSaveBtn){
+      pptSaveBtn.textContent = "PPTX 만들기 ("+n+"건)";
+      pptSaveBtn.disabled = (n===0);
+    }
+    pptState.groups.forEach(function(g){
+      var ids=g.all.map(entryKey), on=0;
+      ids.forEach(function(id){ if(sel[id]) on++; });
+      var gc=pptUi.grpChkEls[g.key];
+      if(gc){
+        gc.classList.toggle("on", ids.length>0 && on===ids.length);
+        gc.classList.toggle("part", on>0 && on<ids.length);
+        gc.setAttribute("aria-checked", (ids.length>0 && on===ids.length) ? "true" : (on===0 ? "false" : "mixed"));
+      }
+      g.direct.forEach(function(e){
+        var key=entryKey(e), on1=!!sel[key];
+        var r=pptUi.rowEls[key];
+        if(r){ r.classList.toggle("off", !on1); r.setAttribute("aria-checked", on1?"true":"false"); }
+        var c=pptUi.chkEls[key];
+        if(c){ c.classList.toggle("on", on1); c.classList.remove("part"); }
+      });
+    });
+  }
+
+  function openPptSheet(){
+    if(!pptSheet || !pptListEl) return;
+    var built=pptBuildGroups();
+    var allIds=[];
+    built.groups.forEach(function(g){ g.direct.forEach(function(e){ allIds.push(entryKey(e)); }); });
+    if(!allIds.length){ toast("PPT로 만들 기록이 없어요"); return; }
+    var sel={}, collapsed={};
+    allIds.forEach(function(id){ sel[id]=true; });
+    var titleName = built.folder ? folderPath(built.folder.id, " ") : "현장 기록";
+    pptState = { scope:built.scope, folder:built.folder, titleName:titleName, groups:built.groups,
+                 allIds:allIds, sel:sel, collapsed:collapsed };
+    pptListEl.scrollTop=0;
+    renderPptSheetList();
+    pptSheet.classList.add("on");
+  }
+  function closePptSheet(){
+    if(pptSheet) pptSheet.classList.remove("on");
+    pptState=null; pptUi=null;
+  }
+
+  function pptStartBuild(){
+    if(!pptState || pptBusy) return;
+    var chosenGroups=[];
+    pptState.groups.forEach(function(g){
+      var list=g.direct.filter(function(e){ return !!pptState.sel[entryKey(e)]; });
+      if(list.length) chosenGroups.push(list);
+    });
     /* 폴더 순서대로: 상위 폴더의 바로 아래 기록 → 하위 폴더들(생성 순서, 깊이 우선).
        한 슬라이드에 서로 다른 폴더가 섞이지 않게 폴더 경계에서 홀수 칸은 빈 칸으로 맞춘다. */
     var sorted=[];
-    if(cf){
-      var groups=[];
-      folderTreeOrder(cf.id).forEach(function(f){
-        var list=es.filter(function(e){ return entryFolderId(e)===String(f.id); }).sort(function(a,b){ return a.seq-b.seq; });
-        if(list.length) groups.push(list);
-      });
-      groups.forEach(function(list, gi){
-        list.forEach(function(e){ sorted.push(e); });
-        if(list.length%2===1 && gi<groups.length-1) sorted.push({ __pptGap:true });
-      });
-    } else {
-      view.slice().sort(function(a,b){ return a.seq-b.seq; }).forEach(function(e){ sorted.push(e); });
-    }
+    chosenGroups.forEach(function(list, gi){
+      list.forEach(function(e){ sorted.push(e); });
+      if(list.length%2===1 && gi<chosenGroups.length-1) sorted.push({ __pptGap:true });
+    });
     var realCount=sorted.filter(function(e){ return !e.__pptGap; }).length;
+    if(!realCount){ toast("내보낼 기록을 하나 이상 선택하세요"); return; }
+    var titleName=pptState.titleName;
     var vids=sorted.filter(function(e){ return !e.__pptGap && e.type==="video"; });
     var vnotes=[];
+    closePptSheet();
     pptBusy=true;
     toast("PPT 보고서 만드는 중…");
     setTimeout(function(){
@@ -4320,8 +4619,6 @@ body.selmode .row .thumb{display:none;}
         });
         return Promise.all(tasks);
       }).then(function(items){
-        var f=curFolderObj();
-        var titleName = f ? folderPath(f.id, " ") : "현장 기록";
         var made = makePptx(titleName, items);
         var blob = (made && made.blob) ? made.blob : made;
         var safeTitle=titleName.replace(/[\\/:*?"<>|]/g,"_");
@@ -4339,7 +4636,26 @@ body.selmode .row .thumb{display:none;}
         pptBusy=false;
       }).catch(function(){ vprogHide(0); pptBusy=false; toast("PPT를 만들지 못했어요"); });
     }, 60);
+  }
+
+  $("pptx").addEventListener("click", function(ev){
+    ev.preventDefault();
+    if(pptBusy) return;
+    openPptSheet();
   });
+  if($("pptallsel")) $("pptallsel").addEventListener("click", function(){
+    if(!pptState) return;
+    pptState.allIds.forEach(function(id){ pptState.sel[id]=true; });
+    updatePptSelectionUI();
+  });
+  if($("pptallnone")) $("pptallnone").addEventListener("click", function(){
+    if(!pptState) return;
+    pptState.allIds.forEach(function(id){ pptState.sel[id]=false; });
+    updatePptSelectionUI();
+  });
+  if($("pptcancel")) $("pptcancel").addEventListener("click", closePptSheet);
+  if(pptSheet) pptSheet.addEventListener("click", function(ev){ if(ev.target===pptSheet) closePptSheet(); });
+  if(pptSaveBtn) pptSaveBtn.addEventListener("click", function(){ if(!pptSaveBtn.disabled) pptStartBuild(); });
 
   $("txt").addEventListener("click", function(ev){
     ev.preventDefault();
@@ -4380,6 +4696,7 @@ body.selmode .row .thumb{display:none;}
   /* 안드로이드 뒤로가기: 열려 있는 창을 하나씩 닫는다. 다 닫혔으면 0 (앱 종료) */
   window.__flBack=function(){
     if(zoomEl.classList.contains("on")){ closeZoom(); return 1; }
+    if(pptSheet && pptSheet.classList.contains("on")){ closePptSheet(); return 1; }
     if(typeof fmergeSheet!=="undefined" && fmergeSheet && fmergeSheet.classList.contains("on")){ fmergeSheet.classList.remove("on"); return 1; }
     if(typeof fpicksheet!=="undefined" && fpicksheet && fpicksheet.classList.contains("on")){ fpicksheet.classList.remove("on"); return 1; }
     if(typeof feditSheet!=="undefined" && feditSheet && feditSheet.classList.contains("on")){ feditSheet.classList.remove("on"); return 1; }

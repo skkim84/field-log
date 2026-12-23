@@ -1,6 +1,7 @@
 package com.skkim84.fieldlog;
 
 import android.app.Activity;
+import android.content.ClipData;
 import android.content.ContentValues;
 import android.content.Intent;
 import android.net.Uri;
@@ -174,7 +175,27 @@ public class MainActivity extends Activity {
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == REQ_PICK) {
-            Uri[] result = WebChromeClient.FileChooserParams.parseResult(resultCode, data);
+            Uri[] result = null;
+            if (resultCode == RESULT_OK && data != null) {
+                /* 37판: FileChooserParams.parseResult 는 data.getData() 만 읽고 data.getClipData() 를
+                   무시한다. 삼성 갤러리·포토 피커 등은 여러 장은 물론 한 장만 골라도 결과를
+                   ClipData 로 돌려주므로, ClipData 를 먼저 직접 읽어 URI 배열로 만든다. */
+                ClipData clip = data.getClipData();
+                if (clip != null && clip.getItemCount() > 0) {
+                    java.util.List<Uri> list = new java.util.ArrayList<>();
+                    for (int i = 0; i < clip.getItemCount(); i++) {
+                        Uri u = clip.getItemAt(i).getUri();
+                        if (u != null) list.add(u);
+                    }
+                    if (!list.isEmpty()) result = list.toArray(new Uri[0]);
+                }
+                if (result == null) {
+                    result = WebChromeClient.FileChooserParams.parseResult(resultCode, data);
+                }
+                if (result == null && data.getData() != null) {
+                    result = new Uri[]{ data.getData() };
+                }
+            }
             if (filePathCallback != null) filePathCallback.onReceiveValue(result);
             filePathCallback = null;
             return;

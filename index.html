@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="app-version" content="field-log-36 · 2026-12-24 · 갤러리 사진 여러 장 한꺼번에 추가(순차 저장·진행 표시·실패 알림)">
+<meta name="app-version" content="field-log-37 · 2026-12-24 · 안드로이드 갤러리 다중 선택 결과(ClipData) 수신 수정">
 <title>현장 기록</title>
 <style>
 :root{
@@ -2034,7 +2034,7 @@ select#tnewparent{width:100%; min-height:46px; padding:10px 12px; border:1px sol
     var files=[];
     try{ files=Array.prototype.slice.call(input.files||[]); }catch(e){}
     if(!files.length) return;
-    if(pickBatchBusy){ try{ input.value=""; }catch(e){} toast("사진을 저장하고 있어요…"); return; }
+    if(pickBatchBusy){ toast("사진을 저장하고 있어요…"); return; }
     var cf=curFolderObj();
     if(files.length===1){
       var f=files[0];
@@ -2059,8 +2059,9 @@ select#tnewparent{width:100%; min-height:46px; padding:10px 12px; border:1px sol
       }).catch(function(){ toast("사진을 불러오지 못했어요"); });
       return;
     }
-    /* 여러 장: 입력값을 비워 같은 사진을 다시 고를 때도 change 가 오게 한다 */
-    try{ input.value=""; }catch(e){}
+    /* 37판: 저장이 끝난 뒤에 입력값을 비운다. 저장 도중 input.value="" 로 지우면
+       안드로이드 WebView 에서 남은 File 참조가 끊길 수 있어 finishBatch 로 옮겼다.
+       (비우면 같은 사진을 다시 고를 때도 change 가 온다) */
     var n=files.length, idx=0, okCount=0, failCount=0;
     pickBatchBusy=true;
     var showProgress=function(i){
@@ -2070,6 +2071,7 @@ select#tnewparent{width:100%; min-height:46px; padding:10px 12px; border:1px sol
     };
     var finishBatch=function(){
       pickBatchBusy=false;
+      try{ input.value=""; }catch(e){}
       render();
       if(failCount){
         clearTimeout(toast._t);

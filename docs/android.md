@@ -1,4 +1,4 @@
-# 현장 기록 — 안드로이드 설치형 앱 (36판)
+# 현장 기록 — 안드로이드 설치형 앱 (37판)
 
 웹판(`index.html`)을 WebView 로 감싼 앱이다. 화면과 기능은 웹판과 같고, 저장 위치만 다르다.
 
@@ -23,11 +23,21 @@
 
 키는 `id`, `raw:id`, `th:id`, `vid:id` 이고 파일 이름은 `:` 를 `_` 로 바꾼 뒤 확장자를 붙인다(`files.json` 이 대응표).
 
+## 37판에서 고친 것 (안드로이드 갤러리 다중 선택 결과 ClipData 수신)
+
+36판에서 갤러리 사진을 고르면 폴더에 아무것도 들어가지 않던 치명적인 문제를 고쳤다. 원인은 안드로이드 WebView 의 `FileChooserParams.parseResult` 가 `data.getData()` 만 읽고 `data.getClipData()` 를 무시하는 것이다. 36판에서 넣은 `Intent.EXTRA_ALLOW_MULTIPLE` 때문에 삼성 갤러리·내 파일·Google 포토 피커가 여러 장은 물론 **한 장만 골라도** 결과를 `data.getClipData()` 로 돌려주어, `parseResult()` 가 `null` 을 돌려주고 웹 쪽에 파일이 0개로 전달되었다(`change` 이벤트도 시작되지 않아 아무 반응이 없었다).
+
+- **ClipData 직접 읽기**: `MainActivity.onActivityResult` 의 `REQ_PICK` 처리에서 `ClipData clip = data.getClipData()` 를 먼저 읽어 `getItemCount()` 만큼 `getItemAt(i).getUri()` 를 모아 `Uri[]` 로 만든다. `ClipData` 가 비어 있을 때만 `FileChooserParams.parseResult(resultCode, data)` 로 넘기고, 그래도 `null` 이고 `data.getData()` 가 있으면 그 URI 한 개를 쓴다(방어 분기). `import android.content.ClipData;` 를 추가했다.
+- **저장 중 입력값 비우기 이동**: 웹(`index.html`)의 `onPick` 에서 여러 장 저장을 시작하자마자 하던 `input.value=""` 를 `finishBatch()` 로 옮겼다. 저장 도중 입력값을 비우면 안드로이드 WebView 에서 남은 `File` 참조가 끊길 여지를 없앤다. 저장이 끝나면 지우므로 같은 사진을 다시 골라도 `change` 가 다시 온다(진행 중 다시 고르면 토스트만 띄우고 무시).
+- **그대로 둔 것**: 36판의 다중 선택·순차 저장·진행 표시·실패 알림, 35판의 모바일 폴더 정리 UI, 카메라 촬영(`#cam`)·영상(`#vgal`) 경로는 그대로다.
+- **검증**: `classes.dex`에 `Intent.getClipData`, `ClipData.getItemCount`, `ClipData.getItemAt`, `ClipData$Item.getUri` 호출과 `android.intent.extra.ALLOW_MULTIPLE` 문자열이 들어 있는 것을 확인했다(36판 dex에는 `getClipData` 가 없었다). 서명 인증서 SHA-256 은 36판과 같은 `2f77ed28…a1ae`. Playwright 재회귀 테스트 445건 + 다중 선택 37 테스트 103건 + 코어 9건 모두 고장 없이 통과했다(데스크톱 Chromium).
+- **배포**: `index.html`(field-log-37), `dl/field-log.apk`(versionCode 37, versionName '37', 108,507바이트), `downloads/field-log-web-37.html`(standalone, `보고서` 대신 `기록 복사`) 세 곳에 같은 코드를 반영했다. `assets/index.html`의 SHA-256은 `index.html`과 같다.
+
 ## 36판에서 고친 것 (갤러리 사진 여러 장 한꺼번에 추가)
 
 갤러리에서 이미 찍은 사진을 고를 때 한 번에 한 장만 고를 수 있던 것을 여러 장 선택으로 바꿨다.
 
-- **다중 선택**: `#gal` 파일 입력에 `multiple` 을 붙였다. 앱(WebView)에서는 `MainActivity.openChooser` 가 `FileChooserParams.getMode() == MODE_OPEN_MULTIPLE` 일 때 `Intent.EXTRA_ALLOW_MULTIPLE` 을 넣어 안드로이드 파일 선택기가 여러 장을 고를 수 있게 했다. 결과 URI 배열은 `FileChooserParams.parseResult` 그대로 받는다.
+- **다중 선택**: `#gal` 파일 입력에 `multiple` 을 붙였다. 앱(WebView)에서는 `MainActivity.openChooser` 가 `FileChooserParams.getMode() == MODE_OPEN_MULTIPLE` 일 때 `Intent.EXTRA_ALLOW_MULTIPLE` 을 넣어 안드로이드 파일 선택기가 여러 장을 고를 수 있게 했다. 결과 URI 배열은 `FileChooserParams.parseResult` 그대로 받는다(37판에서 이 부분이 ClipData 를 읽지 못하는 원인이 되어 직접 처리로 고쳤다).
 - **순서대로 저장**: 한 장만 고르거나 카메라로 찍으면 예전처럼 편집 창이 바로 열린다. 여러 장을 고르면 편집 창을 열지 않고 파일 순서대로 하나씩 저장한다. 폴더(현재 폴더)·분류 칩(빈 값)·4096px 원본 화질·EXIF(폴더 경로·번호)·썸네일·클린 원본은 한 장 처리와 같은 경로(`shrink` → `embedMeta` → `photoPut`)를 쓴다. 메모는 빈 값이다.
 - **진행 표시**: 저장하는 동안 토스트에 `사진 3장 저장 중... 1/3` 처럼 진행 상황을 계속 보여 준다. 사진마다 저장이 끝나면 목록을 다시 그린다.
 - **실패 처리**: 한 장을 읽거나 저장하지 못해도 나머지를 계속 저장한다. 모두 끝나면 `사진 3장 중 2장 저장 · 1장 실패` 처럼 실패 수를 알리고, 사진을 넣지 못한 항목은 메모 없는 빈 기록을 남기지 않는다. 모두 성공하면 `사진 3장을 모두 저장했습니다`.

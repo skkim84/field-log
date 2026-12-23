@@ -122,6 +122,10 @@ public class MainActivity extends Activity {
             }
             Intent pick = new Intent(Intent.ACTION_GET_CONTENT);
             pick.addCategory(Intent.CATEGORY_OPENABLE);
+            /* 36판: <input multiple> 이면 갤러리에서 여러 장을 한꺼번에 고를 수 있게 한다 */
+            if (params.getMode() == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE) {
+                pick.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+            }
             if (wantImage && wantVideo) {
                 pick.setType("*/*");
                 pick.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/*", "video/*"});
